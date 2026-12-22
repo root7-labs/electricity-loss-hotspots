@@ -196,7 +196,7 @@ async function initGL() {
       "fill-color": gapColor,
       "fill-opacity": ["interpolate", ["linear"], ["get", "buildings"], 1, 0.25, 20, 0.6, 80, 0.75] } });
     map.addLayer({ id: "cells-line", type: "line", source: "cells", paint: {
-      "line-color": ["case", ["boolean", ["feature-state", "sel"], false], "#ece8df", "rgba(236,232,223,0.12)"],
+      "line-color": ["case", ["boolean", ["feature-state", "sel"], false], "#EDEAE3", "rgba(236,232,223,0.12)"],
       "line-width": ["case", ["boolean", ["feature-state", "sel"], false], 2.5, 0.5] } });
     map.on("click", "cells-fill", (e) => selectCell(e.features[0].properties.cell_id, false));
     map.on("mouseenter", "cells-fill", () => (map.getCanvas().style.cursor = "pointer"));
@@ -259,7 +259,7 @@ function highlightCell(c, fly) {
   } else {
     if (state.selectedLayer) state.selectedLayer.setStyle({ color: "rgba(236,232,223,0.12)", weight: 0.5 });
     const layer = state.cellLayers.get(c.cell_id);
-    if (layer) { layer.setStyle({ color: "#ece8df", weight: 2.5 }); layer.bringToFront(); state.selectedLayer = layer; }
+    if (layer) { layer.setStyle({ color: "#EDEAE3", weight: 2.5 }); layer.bringToFront(); state.selectedLayer = layer; }
     if (fly) map.flyTo([center[1], center[0]], 15, { duration: 1 });
   }
 }
@@ -285,7 +285,7 @@ async function selectCell(cellId, fly) {
       <div><span>Not billed</span><b>${Math.max(0, Math.round(c.gap_pct || 0))}%</b></div>
       <div><span>At stake a year</span><b>${fmtR(c.gap_rand_12m)}</b></div>
     </div>
-    <div class="chart-cap"><span><i style="background:#ece8df55"></i>Expected</span><span><i style="background:var(--warn)"></i>Billed (sample)</span><span>Jul 2025 to Jun 2026</span></div>
+    <div class="chart-cap"><span><i style="background:#EDEAE355"></i>Expected</span><span><i style="background:var(--warn)"></i>Billed (sample)</span><span>Jul 2025 to Jun 2026</span></div>
     ${barChart(months || [], expMonth)}
     <div class="card-actions">
       <button class="btn btn-primary" id="add-job">Add to inspection list</button>
@@ -308,9 +308,9 @@ function barChart(months, expMonth) {
   const max = Math.max(1, ...exp, ...months.map((m) => +m.billed_kwh));
   const bars = months.map((m, i) => {
     const x = pad + i * bw, he = (exp[i] / max) * (H - 14), hb = (+m.billed_kwh / max) * (H - 14);
-    return `<rect x="${x + 2}" y="${H - 12 - he}" width="${bw - 4}" height="${he}" rx="2" fill="#ece8df" opacity="0.18"/>
+    return `<rect x="${x + 2}" y="${H - 12 - he}" width="${bw - 4}" height="${he}" rx="2" fill="#EDEAE3" opacity="0.18"/>
             <rect x="${x + 5}" y="${H - 12 - hb}" width="${bw - 10}" height="${hb}" rx="2" fill="#f2b45a"/>
-            <text x="${x + bw / 2}" y="${H - 1}" font-size="8" fill="#9aa5a8" text-anchor="middle" font-family="IBM Plex Mono">${"JASONDJFMAMJ"[i]}</text>`;
+            <text x="${x + bw / 2}" y="${H - 1}" font-size="8" fill="#A3ACB6" text-anchor="middle" font-family="Inter">${"JASONDJFMAMJ"[i]}</text>`;
   }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Expected and billed use by month">${bars}</svg>`;
 }

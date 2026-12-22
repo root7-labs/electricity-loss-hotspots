@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Electricity loss hotspots | Root 7</title>
+  <meta name="description" content="Find where in a town electricity is used but not billed. A Root 7 demo for municipal electricity and revenue teams.">
+  <meta name="robots" content="noindex">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prata&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+  <link href="app.css" rel="stylesheet">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://root7.co.za/" aria-label="Root 7 home">
+      <img src="https://root7.co.za/assets/brand/root7-rings-reverse.svg" alt="" width="34" height="34" onerror="this.style.display='none'">
+      <span class="brand-word">root 7</span>
+    </a>
+    <div class="product">
+      <span class="product-name">Electricity loss hotspots</span>
+      <span class="pill pill-demo">Demo</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Steps">
+      <button role="tab" data-tab="screen" aria-selected="true"><span class="step">1</span>Screen</button>
+      <button role="tab" data-tab="locate" aria-selected="false"><span class="step">2</span>Locate</button>
+      <button role="tab" data-tab="act" aria-selected="false"><span class="step">3</span>Act</button>
+      <button role="tab" data-tab="data" aria-selected="false">Data and method</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 1. SCREEN -->
+    <section id="tab-screen" class="tab" role="tabpanel">
+      <div class="intro">
+        <p class="eyebrow">Step 1 · Which municipalities to look at first</p>
+        <h1>Find where electricity is used but never billed.</h1>
+        <p class="lede">Municipalities buy bulk electricity and sell it on. When the bulk bill comes close to, or above, what customers are billed, some of that power is being lost or not billed. This step ranks municipalities on real National Treasury figures, so a team knows where a street-level search will pay off.</p>
+        <div class="flags">
+          <span class="pill pill-real">Real public data</span>
+          <span class="muted small" id="screen-source">National Treasury, Municipal Money</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label>Financial year
+          <select id="f-year"></select>
+        </label>
+        <label>Province
+          <select id="f-prov"><option value="">All provinces</option></select>
+        </label>
+        <label>Show
+          <select id="f-show">
+            <option value="top">Highest bulk cost per R1 billed</option>
+            <option value="rand">Largest gap in Rand</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="kpis" id="screen-kpis"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Bulk electricity bought for every R1 billed</h2>
+          <p class="muted small">Above R1.00 the bulk bill was bigger than everything billed to customers. The Rand gap is the extra a municipality would bill if it matched the national middle value. Both are financial screens, not measured losses.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="rank" id="rank-table">
+            <thead><tr><th>#</th><th>Municipality</th><th>Province</th><th class="num">Billed</th><th class="num">Bulk bought</th><th class="num">Bulk per R1 billed</th><th class="num">Gap vs middle value</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted small" id="rank-note"></p>
+      </div>
+    </section>
+
+    <!-- 2. LOCATE -->
+    <section id="tab-locate" class="tab" role="tabpanel" hidden>
+      <div class="locate">
+        <aside class="side">
+          <p class="eyebrow">Step 2 · Where in town</p>
+          <h1 class="h-sm" id="pilot-title">Pilot area</h1>
+          <div class="banner">
+            <strong>Sample billing data.</strong> Buildings on this map are real (OpenStreetMap). The billing figures are made up to show how the tool works, so the hotspots say nothing about this town. Stellenbosch was picked because its buildings are fully mapped.
+          </div>
+          <div class="kpis kpis-2" id="pilot-kpis"></div>
+          <h2 class="h-xs">Largest gaps between expected and billed use</h2>
+          <ol class="hot-list" id="hot-list"></ol>
+          <div class="layers">
+            <label><input type="checkbox" id="lyr-grid" checked> Gap by area (250 m squares)</label>
+            <label><input type="checkbox" id="lyr-lights"> Night-time lights (NASA, 2016)</label>
+          </div>
+        </aside>
+        <div class="map-wrap">
+          <div id="map" role="region" aria-label="Map of hotspots"></div>
+          <div class="legend" id="legend">
+            <div class="legend-title">Expected use not billed</div>
+            <div class="legend-bar"></div>
+            <div class="legend-scale"><span>0%</span><span>25%</span><span>50%+</span></div>
+          </div>
+          <div class="cell-card" id="cell-card" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ACT -->
+    <section id="tab-act" class="tab" role="tabpanel" hidden>
+      <div class="intro">
+        <p class="eyebrow">Step 3 · Send crews where it pays</p>
+        <h1>Turn hotspots into an inspection list.</h1>
+        <p class="lede">Each hotspot becomes a job for a meter audit team: check for bypassed or tampered meters, illegal connections and buildings with no account. The list is ordered by Rand at stake, so the first visits recover the most.</p>
+        <div class="flags"><span class="pill pill-sample">Sample data</span><span class="muted small">Figures below come from the sample billing on the map.</span></div>
+      </div>
+      <div class="act-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Recovery if crews close part of the gap</h2>
+          </div>
+          <label class="slider">Share of the gap recovered in the top <b id="topn-label">15</b> areas: <b id="rec-label">40%</b>
+            <input type="range" id="rec" min="10" max="80" step="5" value="40">
+          </label>
+          <div class="kpis kpis-3" id="act-kpis"></div>
+          <p class="muted small">Uses the tariff set for the pilot (R2.60 per kWh, an assumption). A real pilot would use the municipality's own tariffs and billing.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Inspection list</h2>
+            <p class="muted small">Sample jobs already on the list come from the database. Jobs you add here stay in this browser only.</p>
+          </div>
+          <div class="table-wrap">
+            <table class="rank" id="job-table">
+              <thead><tr><th>Area</th><th class="num">Buildings</th><th class="num">Not billed</th><th class="num">At stake a year</th><th>Status</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. DATA -->
+    <section id="tab-data" class="tab" role="tabpanel" hidden>
+      <div class="intro">
+        <p class="eyebrow">Data and method</p>
+        <h1>What is real, what is sample, and why.</h1>
+      </div>
+      <div class="data-grid">
+        <div class="panel">
+          <h2>How a hotspot is found</h2>
+          <ol class="steps">
+            <li><b>Count buildings</b> in 250 m squares from OpenStreetMap.</li>
+            <li><b>Estimate expected use</b> for each square: buildings × typical monthly use (300 kWh, set per pilot), with less per building in very dense squares where dwellings are smaller.</li>
+            <li><b>Add the municipality's billing</b> by area: accounts and kWh billed for 12 months.</li>
+            <li><b>Compare.</b> Where expected use is well above billed use, and the square is built up, it becomes a hotspot ranked by Rand at stake.</li>
+          </ol>
+          <p class="muted small">In a live pilot, step 3 uses the municipality's own billing and prepaid vending file, matched to properties. Smart-meter or feeder readings, where they exist, sharpen the picture further.</p>
+        </div>
+        <div class="panel">
+          <h2>Sources and licences</h2>
+          <table class="src">
+            <thead><tr><th>Data</th><th>Status</th><th>Licence</th></tr></thead>
+            <tbody>
+              <tr><td>Electricity billed and bulk purchases per municipality (audited, 2021/22 to 2024/25)</td><td><span class="pill pill-real">Real</span></td><td>National Treasury terms: commercial use allowed with credit and date</td></tr>
+              <tr><td>Municipality names and provinces</td><td><span class="pill pill-real">Real</span></td><td>National Treasury terms</td></tr>
+              <tr><td>Building locations, pilot area</td><td><span class="pill pill-real">Real</span></td><td>© OpenStreetMap contributors, ODbL</td></tr>
+              <tr><td>Map background</td><td><span class="pill pill-real">Real</span></td><td>OpenFreeMap, © OpenStreetMap contributors</td></tr>
+              <tr><td>Night-time lights layer</td><td><span class="pill pill-real">Real</span></td><td>NASA Black Marble via NASA GIBS, no restrictions on reuse</td></tr>
+              <tr><td>Billing by area (accounts and kWh)</td><td><span class="pill pill-sample">Sample</span></td><td>Made up by Root 7 for this demo</td></tr>
+              <tr><td>Inspection jobs</td><td><span class="pill pill-sample">Sample</span></td><td>Made up by Root 7 for this demo</td></tr>
+              <tr><td>Eskom Data Portal</td><td><span class="pill">Not used</span></td><td>Eskom's terms don't allow commercial reuse</td></tr>
+            </tbody>
+          </table>
+          <p class="muted small" id="data-fresh"></p>
+          <p class="muted small">Source of municipal figures: National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool or its reading of the data. Figures are shown as reported; odd values are flagged, not corrected.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Root 7 (Pty) Ltd · Reg. 2022/458690/07 · Demo build, December 2026</span>
+    <span>Map data © OpenStreetMap contributors · Municipal figures: National Treasury</span>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

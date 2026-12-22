@@ -528,7 +528,7 @@ function renderSide() {
   cov.innerHTML = thin ? (a.bsrc === "overture" ? `<span><b>Few buildings here.</b> This looks like a farming, open or newly built area. Satellite outlines can miss very new or very small structures.</span>` : `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>`) : "";
   renderBillingBanner();
   $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 10).map((c, i) => `
-    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></button></li>`).join("")
+    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}${latestVisit(c.id) ? " · <b class=\"gt-chk\">checked</b>" : ""}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></button></li>`).join("")
     : `<li class="gt-none">No hotspots in this area with the current billing.</li>`;
   $$("#hot-list button[data-cell]").forEach((b) => b.addEventListener("click", () => selectCell(b.dataset.cell, true)));
 }
@@ -912,7 +912,7 @@ function selectCell(id, fly) {
   const job = state.jobs.find((j) => j.id === id);
   const card = $("#cell-card");
   card.innerHTML = `
-    <div class="ml-cardtop"><span class="ml-badge ${isHot ? "high" : "none"}">${isHot ? "Hotspot" : "Not a hotspot"}</span>
+    <div class="ml-cardtop"><span class="ml-badge ${isHot ? "high" : "none"}">${isHot ? "Hotspot" : "Not a hotspot"}</span>${latestVisit(c.id) ? `<span class="ml-badge gt-checked">Checked ${shortDate(latestVisit(c.id).created_at)}</span>` : ""}
       <h2>${esc(placeName(c))}</h2>
       <p class="ml-meta">A block of about 280 m by 250 m${state.areaName ? ` in ${esc(state.areaName)}` : ""}. Reference ${gridRef(c)}.</p></div>
     <div class="gt-find">
@@ -939,8 +939,9 @@ function selectCell(id, fly) {
   $("[data-copy]", card).addEventListener("click", (e) => { navigator.clipboard?.writeText(e.target.dataset.copy); e.target.textContent = "Copied"; });
   const btn = $("#add-job");
   if (!job) btn.addEventListener("click", () => { addJob(c); btn.textContent = "Added to the inspection list"; btn.disabled = true; btn.className = "btn btn-ghost"; renderAct(); });
-  $("#open-visit").addEventListener("click", () => openVisitForm(c));
-  if (state.visitFormFor === id) openVisitForm(c);
+  const tgt = { id: c.id, lat: c.lat, lon: c.lon, place: placeName(c), area: state.areaName };
+  $("#open-visit").addEventListener("click", () => openVisitForm(tgt, $("#visit-slot"), $("#open-visit")));
+  if (state.visitFormFor === id) openVisitForm(tgt, $("#visit-slot"), $("#open-visit"));
   if (fly && window.innerWidth < 900) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function barChart(c) {
@@ -981,7 +982,8 @@ function renderAct() {
       <td class="l"><b>${esc(j.place)}</b><small>${esc(j.area)} · GPS ${j.lat.toFixed(5)}, ${j.lon.toFixed(5)}${j.address ? ` · near ${esc(j.address)}` : ""}</small></td>
       <td>${j.n}</td><td>${j.gapPct}%${j.sample ? "<small>sample</small>" : ""}</td><td>${fmtR(j.gapR / 12)}</td>
       <td class="l gt-status">${jobStatus(j)}</td>
-      <td class="l gt-acts"><a class="pd-btn" href="${gmaps(j.lat, j.lon)}" target="_blank" rel="noopener">Directions</a><button class="pd-btn on" type="button" data-visit="${i}">Record visit</button><button class="pd-btn" type="button" data-goto="${i}">Show on map</button><button class="pd-btn quiet" type="button" data-del="${i}">Remove</button></td></tr>`).join("");
+      <td class="l gt-acts"><a class="pd-btn" href="${gmaps(j.lat, j.lon)}" target="_blank" rel="noopener">Directions</a><button class="pd-btn on" type="button" data-visit="${i}">Record visit</button><button class="pd-btn" type="button" data-goto="${i}">Show on map</button><button class="pd-btn quiet" type="button" data-del="${i}">Remove</button></td>
+      <td class="gt-vcell" data-vslot="${i}"></td></tr>`).join("");
   const rowsSugg = sugg.map((c) => `<tr class="gt-sugg">
       <td class="l"><b>${esc(placeName(c))}</b><small>${esc(state.areaName)} · GPS ${gps(c)}</small></td>
       <td>${c.n}</td><td>${Math.round(c.gapPct)}%</td><td>${fmtR(c.gapR / 12)}</td>
@@ -994,7 +996,7 @@ function renderAct() {
   $$("[data-del]").forEach((b) => b.addEventListener("click", () => { state.jobs.splice(+b.dataset.del, 1); store.set("gt_jobs", state.jobs); renderAct(); }));
   $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); renderAct(); }));
   $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { goTo("locate-body"); selectCell(b.dataset.gotocell, true); }));
-  $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { state.visitFormFor = state.jobs[+b.dataset.visit].id; b.closest("tr").querySelector("[data-goto]").click(); }));
+  $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { const j = state.jobs[+b.dataset.visit]; openVisitForm({ id: j.id, lat: j.lat, lon: j.lon, place: j.place, area: j.area }, $(`[data-vslot="${b.dataset.visit}"]`), b); }));
   $$("[data-goto]").forEach((b) => b.addEventListener("click", async () => {
     const j = state.jobs[+b.dataset.goto];
     const k = j.id.split("|")[0], [la, lo, r] = k.split(",").map(Number);
@@ -1046,7 +1048,7 @@ async function loadVisits() {
   afterVisitsChange();
 }
 function afterVisitsChange() {
-  renderVisits(); drawVisitsOnMap();
+  renderVisits(); drawVisitsOnMap(); if (state.area) renderSide();
   if (state.selectedId && $("#cell-card .ml-cardtop")) selectCell(state.selectedId, false);
   renderActStatusOnly();
 }
@@ -1106,7 +1108,7 @@ function renderVisits() {
 function visitsHere(c) {
   const vs = allVisits().filter((v) => v.cell_id === c.id);
   if (!vs.length) return "";
-  return `<h3>Crew visits here</h3><ul class="gt-vhere">${vs.slice(0, 5).map((v) => `<li><span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span> ${shortDate(v.created_at)}${v.sample ? " · sample" : ""}${v.note ? ` · ${esc(v.note)}` : ""}</li>`).join("")}</ul>`;
+  return `<h3>Crew visits here</h3><ul class="gt-vhere">${vs.slice(0, 5).map((v) => `<li><span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span> ${shortDate(v.created_at)}${v.sample ? " · sample" : ""}${v.note ? ` · ${esc(v.note)}` : ""}${v.photo_path ? `<a class="gt-vthumb" href="${photoUrl(v.photo_path)}" target="_blank" rel="noopener"><img src="${photoUrl(v.photo_path)}" alt="Photo the crew took" loading="lazy"></a>` : ""}</li>`).join("")}</ul>`;
 }
 function visitsGeoJSON() {
   const seen = new Set(), feats = [];
@@ -1124,10 +1126,17 @@ function drawVisitsOnMap() {
   state.visitLayer = L.layerGroup(visitsGeoJSON().features.map((f) => L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], { radius: 7, color: "#fff", weight: 2, fillColor: f.properties.color, fillOpacity: 1 })
     .on("click", () => selectCell(f.properties.cell, false)))).addTo(map);
 }
-function openVisitForm(c) {
+function toast(text) {
+  let t = $("#gt-toast");
+  if (!t) { t = document.createElement("div"); t.id = "gt-toast"; t.className = "gt-toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = text; t.classList.add("on"); clearTimeout(t.hideTimer); t.hideTimer = setTimeout(() => t.classList.remove("on"), 3500);
+}
+function openVisitForm(c, slot, openBtn) {
   state.visitFormFor = null;
-  const slot = $("#visit-slot"); if (!slot) return;
-  $("#open-visit").hidden = true;
+  if (!slot) return;
+  const old = $("#visit-form"); if (old && old.parentElement !== slot) old.parentElement.textContent = "";
+  $$("[data-visit], #open-visit").forEach((b) => (b.hidden = false));
+  if (openBtn) openBtn.hidden = true;
   slot.innerHTML = `
     <form class="gt-vform" id="visit-form">
       <h3>What did the crew find?</h3>
@@ -1141,7 +1150,7 @@ function openVisitForm(c) {
   const form = $("#visit-form");
   form.addEventListener("change", (e) => { if (e.target.name === "outcome") $("#vconn-wrap").hidden = !OUTCOMES[e.target.value].problem; });
   $("#vphoto").addEventListener("change", (e) => { const f = e.target.files?.[0]; $("#vphoto-name").textContent = f ? `Photo added: ${f.name}` : ""; });
-  $("#vcancel").addEventListener("click", () => { slot.innerHTML = ""; $("#open-visit").hidden = false; });
+  $("#vcancel").addEventListener("click", () => { slot.textContent = ""; if (openBtn) openBtn.hidden = false; });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const outcome = form.outcome.value, msg = $("#vmsg"), btn = $("#vsave");
@@ -1158,14 +1167,18 @@ function openVisitForm(c) {
         if (up.error) throw up.error;
       }
       const row = {
-        team: state.team, cell_id: c.id, area: (state.areaName || "").slice(0, 120), place: placeName(c).slice(0, 200), lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6),
+        team: state.team, cell_id: c.id, area: (c.area || "").slice(0, 120), place: (c.place || "").slice(0, 200), lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6),
         outcome, connections: OUTCOMES[outcome].problem ? Math.min(50, Math.max(1, Math.round(+$("#vconn").value || 1))) : 0,
         note: $("#vnote").value.trim().slice(0, 500) || null, photo_path, kwh_month: state.settings.kwh, tariff: state.settings.tariff,
       };
       const { error } = await sb.from("gt_visits").insert(row);
       if (error) throw error;
-      slot.innerHTML = ""; $("#open-visit").hidden = false;
+      const inCard = slot.id === "visit-slot", label = esc(OUTCOMES[outcome].label);
+      slot.innerHTML = inCard ? "" : `<p class="gt-saved">Saved: ${label}. This job is now marked as checked.</p>`;
+      if (openBtn) openBtn.hidden = false;
       await loadVisits();
+      toast(`Visit saved: ${OUTCOMES[outcome].label}`);
+      if (inCard) { const card = $("#cell-card"); card.insertAdjacentHTML("beforeend", `<p class="gt-saved">Saved: ${label}. This block is now marked as checked on the map and in the crew list.</p>`); card.scrollIntoView({ behavior: "smooth", block: "start" }); }
     } catch (err) {
       console.warn(err);
       btn.disabled = false;

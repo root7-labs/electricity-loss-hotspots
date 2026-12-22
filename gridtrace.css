@@ -62,8 +62,8 @@
 .gt-find p{margin:.35rem 0;font-size:1rem;line-height:1.45}
 .gt-find p b{font-weight:500;color:var(--bg)}
 .gt-find .pd-btns{margin-top:.8rem}
-.gt-find .btn-primary{background:var(--bg);color:var(--text)}
-.gt-find .btn-primary:hover{background:#0B5C4B;color:#fff;box-shadow:none}
+.gt-find .btn-primary,.gt-find .btn-primary:visited{background:var(--bg)!important;color:#F2EFE8!important;text-decoration:none}
+.gt-find .btn-primary:hover{background:#0B5C4B!important;color:#fff!important;box-shadow:none}
 .pd-btn.gt-dark{color:var(--bg);border-color:rgba(6,8,11,.3);text-decoration:none;display:inline-flex;align-items:center}
 .gt-mini{display:grid;grid-template-columns:1fr 1fr;gap:.8rem 1.2rem;border-top:1px solid rgba(6,8,11,.12);padding:1rem 0 .2rem}
 .gt-mini span{display:block;font-size:.86rem;color:rgba(6,8,11,.62)}

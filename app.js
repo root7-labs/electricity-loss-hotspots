@@ -496,7 +496,7 @@ function renderSide() {
   cov.innerHTML = thin ? `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>` : "";
   renderBillingBanner();
   $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 10).map((c, i) => `
-    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${Math.round(c.gapPct)}% not billed</small></span><span class="gt-r">${fmtR(c.gapR)}</span></button></li>`).join("")
+    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}</small></span><span class="gt-r">${fmtR(c.gapR)}</span></button></li>`).join("")
     : `<li class="gt-none">No hotspots in this area with the current billing.</li>`;
   $$("#hot-list button[data-cell]").forEach((b) => b.addEventListener("click", () => selectCell(b.dataset.cell, true)));
 }
@@ -880,6 +880,7 @@ function selectCell(id, fly) {
       <div><span>Expected a year</span><b>${fmtKwh(c.exp12)}</b></div>
       <div><span>Billed a year${state.billing ? "" : " (sample)"}</span><b>${fmtKwh(c.billed12)}</b></div>
     </div>
+    ${state.billing && !c.accounts ? `<ul class="gt-flags"><li><b>No accounts</b> from your file fall in this block. Check first whether Eskom supplies it directly, or whether its accounts are missing a location.</li></ul>` : ""}
     ${state.billing && (c.zero || c.disc || c.est) ? `<ul class="gt-flags">${c.zero ? `<li><b>${c.zero}</b> accounts here billed or bought nothing in 12 months</li>` : ""}${c.disc ? `<li><b>${c.disc}</b> disconnected or blocked accounts</li>` : ""}${c.est ? `<li><b>${c.est}</b> accounts mostly on estimated readings</li>` : ""}</ul>` : ""}
     ${c.months ? `<h3>Month by month${state.billing ? "" : " (sample)"}</h3><p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, ${state.billing ? `${esc(state.billing.months[0])} to ${esc(state.billing.months[11])}` : "July 2025 to June 2026"}</p>${barChart(c)}` : ""}
     <div class="pd-btns gt-cardbtns"><button class="btn ${job ? "btn-ghost" : "btn-primary"}" type="button" id="add-job" ${job ? "disabled" : ""}>${job ? "On the inspection list" : "Add to the inspection list"}</button></div>`;

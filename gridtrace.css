@@ -118,3 +118,29 @@
 }
 /* the shared button and note styles set display, so honour the hidden attribute explicitly */
 .gt-main [hidden],.gt-check[hidden],.ml-list[hidden]{display:none!important}
+
+/* ---- shared Root 7 step layout (same as MetsiWatch) ---- */
+.gt-col{max-width:960px}
+.gt-stepbar{grid-template-columns:repeat(4,minmax(0,1fr))}
+.mc-steps .todo button{border-top-color:var(--line-2);color:var(--faint);cursor:pointer}
+.mc-steps .todo button:hover{color:var(--text);border-top-color:var(--dim)}
+.mc-verdict .ml-tag{display:inline-block;margin-bottom:.7rem}
+.gt-facts{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin:0;padding:0}
+.gt-facts li{border:1px solid rgba(6,8,11,.14);border-radius:12px;padding:.8rem .9rem;background:rgba(6,8,11,.03)}
+.gt-facts b{display:block;font-family:var(--display);font-weight:400;font-size:1.7rem;line-height:1;color:var(--bg)}
+.gt-facts span{display:block;margin-top:.35rem;color:rgba(6,8,11,.72);font-size:.9rem;line-height:1.35}
+@media (max-width:640px){.gt-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gt-mapwrap{margin:0 0 1.4rem}
+.gt-mapwrap .gt-map{height:min(66vh,620px);min-height:420px;max-width:none;border-radius:14px}
+.gt-two{margin-bottom:.6rem}
+.gt-headrow{display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between;align-items:flex-end;margin-bottom:.6rem}
+.gt-headrow .mc-h{margin:0}
+.gt-slider{margin:.4rem 0 1rem}
+.gt-slider input{width:100%;accent-color:var(--root)}
+.gt-file{cursor:pointer}
+.gt-fold{margin-top:1rem}
+.gt-after{margin-top:2.4rem}
+.gt-limits li{color:var(--dim)}
+.gt-limits li b{color:var(--text);font-weight:500}
+#data-fresh:empty{display:none}
+@media (max-width:760px){.gt-two{grid-template-columns:1fr}.gt-search{grid-template-columns:1fr}}

@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#06080B">
-<script>document.documentElement.className+=' js no-webgl'</script>
 <title>GridTrace: find electricity that is used but not billed | Root 7</title>
 <meta name="description" content="Search any town in South Africa, see where electricity is likely used but not billed, and send meter crews to the right streets. Built by Root 7 for municipal electricity and revenue teams.">
 <meta name="robots" content="noindex">
@@ -18,15 +17,17 @@
 <link rel="stylesheet" href="/assets/brand-type.css">
 <link rel="stylesheet" href="/assets/lookup.css?v=21">
 <link rel="stylesheet" href="/assets/products.css?v=2">
+<link rel="stylesheet" href="/assets/steps.css?v=1">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/gridtrace.css?v=3">
+<link rel="stylesheet" href="/gridtrace.css?v=4">
 <script src="/assets/site.js" defer></script>
+<script src="/assets/scene.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <!-- @stage -->
-<div class="stage-bg" aria-hidden="true"><div class="grade grade-warm"></div><div class="grade grade-deep"></div><div class="atmos"></div><div class="grain"></div></div>
+<div class="stage-bg" aria-hidden="true"><canvas id="scene" data-trees="1"></canvas><div class="grade grade-warm"></div><div class="grade grade-deep"></div><div class="atmos"></div><div class="grain"></div></div>
 <!-- /@stage -->
 <!-- @sprite -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -73,28 +74,21 @@
 <!-- /@header -->
 
 <main id="main">
-<section class="ml-main pd-main gt-main" aria-labelledby="page-title">
+<section class="ml-main gt-main" aria-labelledby="page-title" data-scene="cam:3.4,-2.2,8.5; look:0,-3,0; fov:56; roll:4; warm:.1; roots:1; strata:.6; ground:1; shift:.32; alpha:.12">
   <div class="wrap">
-  <div class="pd-col">
-    <p class="label"><a href="https://root7.co.za/products.html">In development</a><span aria-hidden="true">/</span>GridTrace</p>
+  <div class="ml-col gt-col">
+    <p class="label"><a href="https://root7.co.za/products.html">In development</a><span aria-hidden="true">/</span>GridTrace<span class="mc-beta">DEMO</span></p>
     <h1 id="page-title">Find electricity that is used but not billed.</h1>
-    <p class="lede">Search any town in South Africa. GridTrace counts the buildings in each block of streets, compares the electricity they should use with what is billed, and shows your meter crews which streets to visit first.</p>
-    <ul class="pd-status" aria-label="What this page shows">
-      <li class="pd-chip real">Real buildings and streets</li>
-      <li class="pd-chip synth" id="chip-billing">Sample billing until you load your own</li>
-      <li class="pd-chip stage">Beta</li>
-    </ul>
+    <p class="lede">Search any town in South Africa. GridTrace counts the buildings in each block of streets, compares the electricity they should use with what is billed, and tells your meter crews which streets to visit first.</p>
+    <p class="mc-private" id="data-note"><i aria-hidden="true"></i><span><b id="chip-billing">This demo uses sample billing.</b> <span id="data-note-text">The buildings, streets and place names are real, from OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.</span></span></p>
 
-    <ol class="gt-steps" aria-label="How it works">
-      <li><b>1</b><span><strong>Choose an area.</strong> Type a town or suburb.</span></li>
-      <li><b>2</b><span><strong>See the hotspots.</strong> Orange and red blocks are where billing is lowest.</span></li>
-      <li><b>3</b><span><strong>Send crews.</strong> Add hotspots to a list with street names and directions.</span></li>
-    </ol>
+    <ol class="mc-steps gt-stepbar" id="steps" aria-label="Steps"></ol>
+    <p class="mc-where" id="where" aria-live="polite"></p>
 
     <!-- STEP 1 -->
-    <section class="pd-section" id="step-area" aria-labelledby="s1-title">
-      <h2 id="s1-title"><span class="gt-num">1</span>Choose an area</h2>
-      <p class="pd-sub">Type the name of a town, suburb or township, then pick it from the list. You can also move the map and press “Check this area”.</p>
+    <section class="mc-step" id="s1" aria-labelledby="h1">
+      <h2 id="h1" tabindex="-1">Which area do you want to check?</h2>
+      <p class="mc-lead">Type a town, suburb or township and pick it from the list. GridTrace then reads every building and street in that area.</p>
       <form class="gt-search" id="search" role="search" autocomplete="off">
         <div class="ml-search">
           <label for="q">Town, suburb or street</label>
@@ -112,132 +106,140 @@
       </form>
       <p class="ml-try" id="try">Or try</p>
       <p class="pd-msg" id="area-status" role="status"></p>
-    </section>
 
-    <!-- AREA SUMMARY + STEP 2 -->
-    <section class="pd-section" id="step-map" aria-labelledby="area-title">
-      <p class="gt-kicker"><span class="gt-num">2</span>See the hotspots</p>
-      <h2 id="area-title">Opening the map…</h2>
-      <p class="pd-sub" id="area-sub"></p>
-      <p class="pd-note synth" id="billing-banner"></p>
-      <p class="pd-note gt-warn" id="coverage-note" hidden></p>
-      <ul class="pd-tiles" id="area-kpis" aria-label="Summary of this area"></ul>
-    </section>
-  </div>
-  </div>
-
-  <div class="gt-mapband" id="locate-body">
-    <div class="gt-map">
-      <div id="map" role="region" aria-label="Map of hotspots"></div>
-      <div class="gt-tools" role="toolbar" aria-label="Map view">
-        <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
-        <label class="gt-range">Colour strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Colour strength"></label>
-        <div class="gt-seg" role="group" aria-label="Background map">
-          <button class="pd-btn gt-tool" type="button" data-base="streets">Street map</button>
-          <button class="pd-btn gt-tool" type="button" data-base="dark">Dark map</button>
-        </div>
-      </div>
-      <button class="btn btn-primary gt-check" id="check-here" type="button" hidden>Check this area</button>
-      <div class="gt-legend" id="legend" aria-label="Colour key">
-        <span class="gt-legend-t">Share of expected electricity not billed</span>
-        <span class="gt-legend-bar"></span>
-        <span class="gt-legend-s"><span>Low</span><span>25%</span><span>50% or more</span></span>
-      </div>
-    </div>
-  </div>
-
-  <div class="wrap">
-  <div class="pd-col">
-    <div class="gt-two">
-      <div class="pd-panel">
-        <h2>Biggest gaps in this area</h2>
-        <p class="pd-sub">Blocks where far less electricity is billed than the buildings should use. Pick one to see where it is.</p>
-        <ol class="gt-hot" id="hot-list"></ol>
-      </div>
-      <div class="ml-card pd-card gt-card" id="cell-card" aria-live="polite" tabindex="-1">
-        <p class="gt-empty">Pick a block on the map, or a hotspot in the list, to see its streets, directions and figures here.</p>
-      </div>
-    </div>
-
-    <!-- STEP 3 -->
-    <section class="pd-section" id="step-act" aria-labelledby="s3-title">
-      <h2 id="s3-title"><span class="gt-num">3</span>Send crews</h2>
-      <p class="pd-sub">Each job tells a meter audit crew where to go and what to check: bypassed or tampered meters, illegal connections and buildings with no account. Update the status as crews report back.</p>
-      <div class="pd-panel">
-        <div class="gt-headrow">
-          <div><h2 class="pd-h">Inspection list</h2><p class="pd-sub" id="job-count"></p></div>
-          <div class="pd-btns"><button class="pd-btn" type="button" id="export-jobs">Download for crews (spreadsheet)</button><button class="pd-btn quiet" type="button" id="print-jobs">Print</button></div>
+      <details class="mc-fold gt-fold"><summary><h3>Not sure where to start?</h3><span>Municipalities that pay the most for electricity compared with what they bill</span></summary>
+        <p class="pd-sub">These municipalities paid the most for bulk electricity compared with what they billed customers. It is a money signal, not a measured loss, and a good place to look first.</p>
+        <ul class="pd-tiles" id="screen-kpis"></ul>
+        <div class="pd-controls">
+          <div class="pd-field"><label for="f-year">Financial year</label><select class="pd-select" id="f-year"></select></div>
+          <div class="pd-field"><label for="f-prov">Province</label><select class="pd-select" id="f-prov"><option value="">All provinces</option></select></div>
+          <div class="pd-field"><label for="f-show">Order</label><select class="pd-select" id="f-show"><option value="top">Highest bulk cost per R1 billed</option><option value="rand">Largest gap in rand</option></select></div>
         </div>
         <div class="pd-scroll">
-          <table class="pd-table gt-jobs" id="job-table">
-            <thead><tr><th>Where to go</th><th>Buildings</th><th>Not billed</th><th>Money at stake a year</th><th class="l">Status</th><th class="l"><span class="sr-only">Actions</span></th></tr></thead>
+          <table class="pd-table" id="rank-table">
+            <thead><tr><th>#</th><th class="l">Municipality</th><th class="l">Province</th><th>Billed</th><th>Bulk bought</th><th>Bulk per R1 billed</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-      </div>
-      <div class="pd-panel">
-        <h2>What it could recover</h2>
-        <p class="pd-sub" id="act-area"></p>
-        <div class="pd-field gt-slider"><label for="rec">If crews close <b id="rec-label">40%</b> of the gap in the top <b id="topn-label">15</b> hotspots</label><input type="range" id="rec" min="10" max="80" step="5" value="40"></div>
-        <ul class="pd-tiles" id="act-kpis"></ul>
-        <p class="pd-src" id="tariff-note"></p>
-      </div>
+        <p class="pd-src" id="rank-note"></p>
+        <p class="pd-src" id="screen-source"></p>
+      </details>
+
+      <div class="mc-nav mc-nav-end"><button type="button" class="btn btn-primary" data-go="2">Next: see the hotspots</button></div>
     </section>
 
-    <!-- STEP 4 -->
-    <section class="pd-section" id="step-billing" aria-labelledby="s4-title">
-      <h2 id="s4-title">Use your own billing</h2>
-      <p class="pd-sub">For real hotspots, load the municipality's billing as a spreadsheet saved as CSV: one row per account, with its latitude, longitude and the kWh billed over the last 12 months. The file is read on this computer only and is never uploaded.</p>
-      <div class="pd-panel">
-        <div class="pd-btns">
-          <label class="pd-btn gt-file">Load billing file<input type="file" id="billing-file" accept=".csv,text/csv" hidden></label>
-          <button class="pd-btn" type="button" id="billing-template">Download a blank template</button>
-          <button class="pd-btn quiet" type="button" id="billing-clear" hidden>Go back to sample billing</button>
-        </div>
-        <p class="pd-msg" id="billing-msg" role="status"></p>
-        <div class="pd-controls" style="margin-top:1rem">
-          <div class="pd-field"><label for="set-kwh">Typical use per building a month (kWh)</label><input class="pd-input" type="number" id="set-kwh" min="20" max="3000" step="10"></div>
-          <div class="pd-field"><label for="set-tariff">Average tariff (rand per kWh)</label><input class="pd-input" type="number" id="set-tariff" min="0.2" max="20" step="0.05"></div>
-          <label class="pd-check"><input type="checkbox" id="lyr-lights"> Show night-time lights on the map (NASA, 2016)</label>
+    <!-- STEP 2 -->
+    <section class="mc-step" id="s2" aria-labelledby="h2" hidden>
+      <h2 id="h2" tabindex="-1">Where is electricity used but not billed?</h2>
+      <p class="mc-lead">Each square is a block of streets. Orange and red blocks bill far less than their buildings should use. Pick a block on the map or in the list to see its streets and directions.</p>
+      <div class="ml-card mc-verdict gt-verdict">
+        <span class="ml-tag" id="verdict-tag">This area</span>
+        <h3 id="area-title">Opening the area…</h3>
+        <p id="area-sub"></p>
+        <ul class="gt-facts" id="area-kpis" aria-label="Summary of this area"></ul>
+      </div>
+      <p class="pd-note synth" id="billing-banner" hidden></p>
+      <p class="pd-note gt-warn" id="coverage-note" hidden></p>
+
+      <div class="gt-mapwrap" id="locate-body">
+        <div class="gt-map">
+          <div id="map" role="region" aria-label="Map of hotspots"></div>
+          <div class="gt-tools" role="toolbar" aria-label="Map view">
+            <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
+            <label class="gt-range">Colour strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Colour strength"></label>
+            <div class="gt-seg" role="group" aria-label="Background map">
+              <button class="pd-btn gt-tool" type="button" data-base="streets">Street map</button>
+              <button class="pd-btn gt-tool" type="button" data-base="dark">Dark map</button>
+            </div>
+          </div>
+          <button class="btn btn-primary gt-check" id="check-here" type="button" hidden>Check this area</button>
+          <div class="gt-legend" id="legend" aria-label="Colour key">
+            <span class="gt-legend-t">Share of expected electricity not billed</span>
+            <span class="gt-legend-bar"></span>
+            <span class="gt-legend-s"><span>Low</span><span>25%</span><span>50% or more</span></span>
+          </div>
         </div>
       </div>
+
+      <div class="gt-two">
+        <div>
+          <p class="mc-h">Biggest gaps, worst first</p>
+          <ol class="gt-hot" id="hot-list"></ol>
+        </div>
+        <div class="ml-card pd-card gt-card" id="cell-card" aria-live="polite" tabindex="-1">
+          <p class="gt-empty">Pick a block on the map, or a hotspot in the list, to see its streets, directions and figures here.</p>
+        </div>
+      </div>
+      <div class="mc-nav"><button type="button" class="btn btn-ghost" data-go="1">Back</button><button type="button" class="btn btn-primary" data-go="3">Next: where should crews go?</button></div>
     </section>
 
-    <!-- WHERE TO START -->
-    <section class="pd-section" id="step-screen" aria-labelledby="s5-title">
-      <h2 id="s5-title">Not sure where to start?</h2>
-      <p class="pd-sub">These municipalities paid the most for bulk electricity compared with what they billed customers. It is a money signal, not a measured loss, and a good place to look first.</p>
-      <ul class="pd-tiles" id="screen-kpis"></ul>
-      <div class="pd-controls">
-        <div class="pd-field"><label for="f-year">Financial year</label><select class="pd-select" id="f-year"></select></div>
-        <div class="pd-field"><label for="f-prov">Province</label><select class="pd-select" id="f-prov"><option value="">All provinces</option></select></div>
-        <div class="pd-field"><label for="f-show">Order</label><select class="pd-select" id="f-show"><option value="top">Highest bulk cost per R1 billed</option><option value="rand">Largest gap in rand</option></select></div>
+    <!-- STEP 3 -->
+    <section class="mc-step" id="s3" aria-labelledby="h3" hidden>
+      <h2 id="h3" tabindex="-1">Where should crews go first?</h2>
+      <p class="mc-lead">Each job tells a meter audit crew where to go and what to check: bypassed or tampered meters, illegal connections and buildings with no account. Start at the top and record what crews find.</p>
+      <div class="gt-headrow">
+        <div><p class="mc-h">Inspection list</p><p class="pd-sub" id="job-count"></p></div>
+        <div class="pd-btns"><button class="pd-btn" type="button" id="export-jobs">Download for crews (spreadsheet)</button><button class="pd-btn quiet" type="button" id="print-jobs">Print</button></div>
       </div>
       <div class="pd-scroll">
-        <table class="pd-table" id="rank-table">
-          <thead><tr><th>#</th><th class="l">Municipality</th><th class="l">Province</th><th>Billed</th><th>Bulk bought</th><th>Bulk per R1 billed</th></tr></thead>
+        <table class="pd-table gt-jobs" id="job-table">
+          <thead><tr><th>Where to go</th><th>Buildings</th><th>Not billed</th><th>Money at stake a year</th><th class="l">Status</th><th class="l"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <p class="pd-src" id="rank-note"></p>
-      <p class="pd-src" id="screen-source"></p>
+      <p class="mc-h">What it could recover</p>
+      <p class="pd-sub" id="act-area"></p>
+      <div class="pd-field gt-slider"><label for="rec">If crews close <b id="rec-label">40%</b> of the gap in the top <b id="topn-label">15</b> hotspots</label><input type="range" id="rec" min="10" max="80" step="5" value="40"></div>
+      <ul class="pd-tiles" id="act-kpis"></ul>
+      <p class="pd-src" id="tariff-note"></p>
+      <div class="mc-nav"><button type="button" class="btn btn-ghost" data-go="2">Back</button><button type="button" class="btn btn-primary" data-go="4">Next: use your own billing</button></div>
     </section>
 
-    <details class="pd-limits pd-about">
-      <summary>What these figures are, and are not</summary>
-      <ul>
-        <li><b>Buildings, streets, suburbs and house numbers are real.</b> They come from OpenStreetMap the first time anyone opens an area, and are kept for 30 days. Towns are well mapped. Some rural and informal areas still miss buildings, and GridTrace says so when an area looks thin.</li>
+    <!-- STEP 4 -->
+    <section class="mc-step" id="s4" aria-labelledby="h4" hidden>
+      <h2 id="h4" tabindex="-1">Do you have the municipality's billing?</h2>
+      <p class="mc-lead">Load it as a spreadsheet saved as CSV: one row per account, with its latitude, longitude and the kWh billed over the last 12 months. The hotspots then use your real figures. The file is read on this computer only and is never uploaded.</p>
+      <div class="pd-btns">
+        <label class="btn btn-primary gt-file">Load billing file<input type="file" id="billing-file" accept=".csv,text/csv" hidden></label>
+        <button class="pd-btn" type="button" id="billing-template">Download a blank template</button>
+        <button class="pd-btn quiet" type="button" id="billing-clear" hidden>Go back to sample billing</button>
+      </div>
+      <p class="pd-msg" id="billing-msg" role="status"></p>
+      <p class="mc-h">Fine-tune the estimate</p>
+      <div class="pd-controls">
+        <div class="pd-field"><label for="set-kwh">Typical use per building a month (kWh)</label><input class="pd-input" type="number" id="set-kwh" min="20" max="3000" step="10"></div>
+        <div class="pd-field"><label for="set-tariff">Average tariff (rand per kWh)</label><input class="pd-input" type="number" id="set-tariff" min="0.2" max="20" step="0.05"></div>
+        <label class="pd-check"><input type="checkbox" id="lyr-lights"> Show night-time lights on the map (NASA, 2016)</label>
+      </div>
+      <div class="mc-nav"><button type="button" class="btn btn-ghost" data-go="3">Back</button><button type="button" class="btn btn-primary" data-go="2">See the hotspots again</button></div>
+    </section>
+
+    <details class="mc-fold gt-fold gt-after"><summary><h3>How GridTrace works</h3><span>Three steps, in plain words</span></summary>
+      <ol class="mc-next">
+        <li><b>It counts buildings.</b> GridTrace splits the area into blocks of about 280 m by 250 m and counts the buildings in each one from OpenStreetMap.</li>
+        <li><b>It works out what they should use.</b> Each block gets an expected use: buildings × typical use a month, a little less per building where homes are packed close together.</li>
+        <li><b>It compares that with billing.</b> Where billing is at least 30% below the expected use, in a block with 12 or more buildings, the block is a hotspot. Hotspots are ranked by money at stake and named by their streets and suburb.</li>
+      </ol>
+    </details>
+    <details class="mc-fold gt-fold"><summary><h3>What GridTrace cannot tell you</h3><span>Read before you send a crew</span></summary>
+      <ul class="mc-findings gt-limits">
         <li><b>Billing is sample data until you load your own.</b> It is made up so the tool can be shown, and says nothing about any real area. No open source of billing exists; it can only come from the municipality.</li>
-        <li><b>How a hotspot is found:</b> each block of about 280 m by 250 m gets an expected use (buildings × typical use a month, less per building where dwellings are packed close together). Where the billed use is at least 30% below that, in a block with 12 or more buildings, it is a hotspot, ranked by money at stake.</li>
-        <li><b>Each hotspot is named</b> by the main streets in its block and the nearest suburb, with the GPS point of its centre and a directions link. Where OpenStreetMap has a house number in the block, the nearest one is shown too.</li>
+        <li><b>Some buildings are missing.</b> Towns are well mapped. Some rural and informal areas still miss buildings in OpenStreetMap, so hotspots there are undercounted. GridTrace says so when an area looks thin.</li>
+        <li><b>A hotspot is a place to look, not proof.</b> Empty houses, solar panels or a wrong estimate of typical use can also explain a gap. A crew visit confirms it.</li>
         <li>Your inspection list and billing file stay in this browser. Nothing you add is sent to Root 7.</li>
-        <li>Place search uses GridTrace's own list of South African place names from OpenStreetMap. Street and address search uses public OpenStreetMap search services and can be busy.</li>
+      </ul>
+    </details>
+    <details class="mc-fold gt-fold"><summary><h3>Where the data comes from</h3><span>Sources, dates and licences</span></summary>
+      <ul class="mc-findings gt-limits">
         <li id="data-fresh"></li>
-        <li>Sources: © OpenStreetMap contributors (ODbL), read through the Overpass API; map tiles from OpenFreeMap, or OpenStreetMap on computers without WebGL; night-time lights from NASA Black Marble (GIBS); municipal figures from National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool. Eskom data is not used because its terms don't allow commercial reuse.</li>
+        <li>Buildings, streets, house numbers and place names: © OpenStreetMap contributors (ODbL), read from OpenFreeMap map tiles, with the Overpass API as a backup.</li>
+        <li>Place search: GridTrace's own list of South African towns, suburbs and villages from OpenStreetMap. Street search: OpenStreetMap's public search, which can be busy.</li>
+        <li>Night-time lights: NASA Black Marble (GIBS). Municipal figures: National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool.</li>
+        <li>Eskom data is not used because its terms don't allow commercial reuse.</li>
         <li>Questions or a wrong figure? Write to <a href="mailto:hello@root7.co.za">hello@root7.co.za</a>.</li>
       </ul>
     </details>
-    <p class="pd-more"><a href="https://root7.co.za/products.html">All products in development</a><a href="https://root7.co.za/electricity-balance.html">Electricity balance</a><a href="https://root7.co.za/tools.html">Tools</a></p>
+    <p class="pd-more"><a href="https://root7.co.za/products.html">All products in development</a><a href="https://root7.co.za/tools.html">Tools</a></p>
   </div>
   </div>
 </section>
@@ -275,6 +277,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=16"></script>
+<script type="module" src="/app.js?v=17"></script>
 </body>
 </html>

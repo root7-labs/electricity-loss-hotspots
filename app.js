@@ -38,8 +38,30 @@ const state = {
   map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: store.get("gt_base", "streets"),
 };
 
-// ---------- single page ----------
-const goTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+// ---------- steps (the same step-by-step layout as the other Root 7 tools) ----------
+const STEPS = ["Choose an area", "See the hotspots", "Send crews", "Use your billing"];
+const steps = { now: 1, seen: { 1: true } };
+function drawSteps() {
+  $("#steps").innerHTML = STEPS.map((t, i) => {
+    const n = i + 1, cls = n === steps.now ? "now" : steps.seen[n] ? "done" : "todo";
+    return `<li class="${cls}"><button type="button" data-go="${n}"${n === steps.now ? ' aria-current="step"' : ""}><b>${n}</b><span>${t}</span></button></li>`;
+  }).join("");
+  $("#where").textContent = `Step ${steps.now} of 4: ${STEPS[steps.now - 1]}`;
+}
+function go(n, focus = false) {
+  steps.now = n; steps.seen[n] = true;
+  for (let i = 1; i <= 4; i++) $("#s" + i).hidden = i !== n;
+  drawSteps();
+  if (n === 2) setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); drawArea(!state.selectedId); } }, 60);
+  if (focus) { $("#h" + n).focus({ preventScroll: true }); $("#steps").scrollIntoView({ behavior: "smooth", block: "start" }); }
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go, true); });
+const goTo = (id) => {
+  if (id === "step-map") return go(2, true);
+  if (id === "locate-body") { if (steps.now !== 2) go(2); return setTimeout(() => $("#locate-body").scrollIntoView({ behavior: "smooth", block: "start" }), 80); }
+  if (id === "step-billing") return go(4, true);
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+};
 const tiles = (arr) => arr.map(([v, l]) => `<li><b>${v}</b><span>${l}</span></li>`).join("");
 
 // ---------- municipal data ----------
@@ -479,13 +501,17 @@ function renderSide() {
 function renderBillingBanner() {
   const b = state.billing, el = $("#billing-banner");
   if (!b) {
-    el.className = "pd-note synth";
-    el.innerHTML = `<span><b>Sample billing.</b> The buildings and streets are real. The billing is made up until you <a href="#step-billing">load the municipality's own file</a>, so these hotspots don't yet say anything about this area.</span>`;
-    $("#chip-billing").className = "pd-chip synth"; $("#chip-billing").textContent = "Sample billing until you load your own";
+    el.hidden = true;
+    $("#chip-billing").textContent = "This demo uses sample billing.";
+    $("#data-note-text").textContent = "The buildings, streets and place names are real, from OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.";
+    $("#verdict-tag").textContent = "This area · sample billing";
   } else {
+    el.hidden = false;
     el.className = "pd-note";
     el.innerHTML = `<span><b>Your billing file: ${esc(b.name)}.</b> ${fmtN(b.inArea)} accounts fall in this area${b.outArea ? ` and ${fmtN(b.outArea)} outside it` : ""}. The file stays on this computer and is not uploaded.</span>`;
-    $("#chip-billing").className = "pd-chip real"; $("#chip-billing").textContent = "Your own billing file";
+    $("#chip-billing").textContent = "These hotspots use your own billing file.";
+    $("#data-note-text").textContent = `The buildings and streets come from OpenStreetMap. The billing comes from ${b.name}, read on this computer only.`;
+    $("#verdict-tag").textContent = "This area · your billing";
   }
   $("#billing-clear").hidden = !b;
 }
@@ -827,6 +853,7 @@ function areaFromHash() {
   const m = location.hash.match(/^#(?:area|locate)@(-?\d+\.\d+),(\d+\.\d+),(\d(?:\.5)?)$/);
   return m ? { lat: +m[1], lon: +m[2], r: +m[3], name: null } : null;
 }
+drawSteps();
 initSearch(); initSettings(); renderAct();
 loadFinance().then(initScreen).catch((e) => {
   console.error(e);
@@ -835,4 +862,5 @@ loadFinance().then(initScreen).catch((e) => {
 const fromHash = areaFromHash();
 const first = fromHash || store.get("gt_last_area", null) || DEFAULT_AREA;
 $("#q-radius").value = String(Math.min(3, Math.max(1, Math.round(first.r))));
+if (fromHash) go(2);
 initMap().then(() => openArea(first.lat, first.lon, first.r, first.name || null, !!fromHash));

@@ -1,4 +1,6 @@
-# Electricity loss hotspots
+# GridTrace
+
+GridTrace finds electricity loss hotspots: where in a town electricity is used but never billed.
 
 A Root 7 demo that helps municipal electricity and revenue teams find where in a town electricity is used but not billed.
 

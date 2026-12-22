@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/assets/steps.css?v=1">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/gridtrace.css?v=9">
+<link rel="stylesheet" href="/gridtrace.css?v=10">
 <script src="/assets/site.js" defer></script>
 <script src="/assets/scene.js" defer></script>
 </head>
@@ -153,6 +153,7 @@
             <span class="gt-legend-t">Share of expected electricity not billed</span>
             <span class="gt-legend-bar"></span>
             <span class="gt-legend-s"><span>Low</span><span>25%</span><span>50% or more</span></span>
+            <span class="gt-legend-v"><span><i style="background:#7C3AED"></i>Crew found a problem</span><span><i style="background:#0C1016"></i>Crew found nothing</span></span>
           </div>
         </div>
       </div>
@@ -179,10 +180,17 @@
       </div>
       <div class="pd-scroll">
         <table class="pd-table gt-jobs" id="job-table">
-          <thead><tr><th>Where to go</th><th>Buildings</th><th>Not billed</th><th>Money at stake a year</th><th class="l">Status</th><th class="l"><span class="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Where to go</th><th>Buildings</th><th>Not billed</th><th>Loss a month</th><th class="l">Status</th><th class="l"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
+      <div class="gt-headrow gt-visithead">
+        <div><p class="mc-h">What crews found</p><p class="pd-sub" id="visit-sub"></p></div>
+        <div class="pd-btns"><button class="pd-btn" type="button" id="copy-crew-link">Copy crew link</button><button class="pd-btn quiet" type="button" id="toggle-sample-visits">Show sample results</button></div>
+      </div>
+      <ul class="pd-tiles" id="visit-kpis"></ul>
+      <p class="pd-src" id="visit-note"></p>
+      <ul class="gt-visits" id="visit-list"></ul>
       <p class="mc-h">What it could recover</p>
       <p class="pd-sub" id="act-area"></p>
       <div class="pd-field gt-slider"><label for="rec">If crews close <b id="rec-label">40%</b> of the gap in the top <b id="topn-label">15</b> hotspots</label><input type="range" id="rec" min="10" max="80" step="5" value="40"></div>
@@ -243,7 +251,7 @@
       <p class="mc-h">Fine-tune the estimate</p>
       <div class="pd-controls">
         <div class="pd-field"><label for="set-kwh">Typical use per building a month (kWh)</label><input class="pd-input" type="number" id="set-kwh" min="20" max="3000" step="10"></div>
-        <div class="pd-field"><label for="set-tariff">Average tariff (rand per kWh)</label><input class="pd-input" type="number" id="set-tariff" min="0.2" max="20" step="0.05"></div>
+        <div class="pd-field"><label for="set-tariff">Average tariff (rand per kWh, before VAT)</label><input class="pd-input" type="number" id="set-tariff" min="0.2" max="20" step="0.01"><small class="gt-hint">Starts at R2.88, Theewaterskloof Municipality's 2026/27 domestic prepaid rate for the first 250 kWh. Enter your own municipality's rate.</small></div>
         <label class="pd-check"><input type="checkbox" id="lyr-lights"> Show night-time lights on the map (NASA, 2016)</label>
       </div>
       <div class="mc-nav"><button type="button" class="btn btn-ghost" data-go="3">Back</button><button type="button" class="btn btn-primary" data-go="2">See the hotspots again</button></div>
@@ -261,7 +269,7 @@
         <li><b>Billing is sample data until you load your own.</b> It is made up so the tool can be shown, and says nothing about any real area. No open source of billing exists; it can only come from the municipality.</li>
         <li><b>Some buildings may be missing or out of date.</b> Satellite-traced outlines fill most gaps in rural and informal areas, but new or very small structures can be missed, and a backyard room may count as its own building.</li>
         <li><b>A hotspot is a place to look, not proof.</b> Empty houses, solar panels or a wrong estimate of typical use can also explain a gap. A crew visit confirms it.</li>
-        <li>Your inspection list and billing file stay in this browser. Nothing you add is sent to Root 7.</li>
+        <li>Your inspection list and billing file stay in this browser and are not sent to Root 7. Crew visits are saved to Root 7's cloud so a whole team sees the same results. Anyone with your crew link can see and add visits for your team.</li>
       </ul>
     </details>
     <details class="mc-fold gt-fold"><summary><h3>Where the data comes from</h3><span>Sources, dates and licences</span></summary>
@@ -270,6 +278,7 @@
         <li>Buildings: Overture Maps Foundation buildings (release 2026-12-16), which join OpenStreetMap with outlines that Microsoft and Google traced from satellite images. © OpenStreetMap contributors, Microsoft, Google. Licensed under the ODbL. GridTrace's building counts per 100 m square are shared under the same licence.</li><li>Streets, house numbers and place names: © OpenStreetMap contributors (ODbL), read from OpenFreeMap map tiles, with the Overpass API as a backup.</li>
         <li>Place search: GridTrace's own list of South African towns, suburbs and villages from OpenStreetMap. Street search: OpenStreetMap's public search, which can be busy.</li>
         <li>Night-time lights: NASA Black Marble (GIBS). Municipal figures: National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool.</li>
+        <li>Starting tariff: Theewaterskloof Municipality, Electricity Tariffs Schedule 2026/2027, domestic Life Line prepaid, R2.8776 per kWh before VAT for the first 250 kWh a month.</li>
         <li>Eskom data is not used because its terms don't allow commercial reuse.</li>
         <li>Questions or a wrong figure? Write to <a href="mailto:hello@root7.co.za">hello@root7.co.za</a>.</li>
       </ul>
@@ -312,6 +321,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=22"></script>
+<script type="module" src="/app.js?v=23"></script>
 </body>
 </html>

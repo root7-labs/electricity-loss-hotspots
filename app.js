@@ -26,6 +26,10 @@ const SA = { s: -35.2, n: -22.0, w: 16.3, e: 33.0 };
 const DEFAULT_AREA = { lat: -33.9350, lon: 18.8600, r: 2, name: "Stellenbosch" };
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.openstreetmap.fr/api/interpreter"];
 const SEARCH_FN = `${CFG.supabaseUrl}/functions/v1/gt-area`;
+// Theewaterskloof Municipality, 2026/27 tariff schedule, domestic prepaid (Life Line), first 250 kWh a month, before VAT.
+// The municipality keeps the rand before VAT, so losses are counted at that rate.
+const TARIFF_DEFAULT = 2.88;
+const TARIFF_SOURCE = "Theewaterskloof Municipality's 2026/27 domestic prepaid rate for the first 250 kWh, before VAT";
 
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -33,7 +37,8 @@ const store = {
 };
 const state = {
   finance: [], area: null, areaName: "", cells: [], hot: [], billing: null,
-  settings: Object.assign({ kwh: 300, tariff: 2.6 }, store.get("gt_settings", {})),
+  settings: Object.assign({ kwh: 300, tariff: TARIFF_DEFAULT }, store.get("gt_settings", {})),
+  team: null, visits: [], sampleVisits: false, visitFormFor: null,
   jobs: store.get("gt_jobs", []),
   map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: "streets",
 };
@@ -523,7 +528,7 @@ function renderSide() {
   cov.innerHTML = thin ? (a.bsrc === "overture" ? `<span><b>Few buildings here.</b> This looks like a farming, open or newly built area. Satellite outlines can miss very new or very small structures.</span>` : `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>`) : "";
   renderBillingBanner();
   $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 10).map((c, i) => `
-    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}</small></span><span class="gt-r">${fmtR(c.gapR)}</span></button></li>`).join("")
+    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></button></li>`).join("")
     : `<li class="gt-none">No hotspots in this area with the current billing.</li>`;
   $$("#hot-list button[data-cell]").forEach((b) => b.addEventListener("click", () => selectCell(b.dataset.cell, true)));
 }
@@ -752,6 +757,9 @@ function addOverlaysGL() {
   map.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#8ED8C2", "line-width": 1.4, "line-dasharray": [3, 2], "line-opacity": 0.8 } });
   map.addSource("sel", { type: "geojson", data: selGeoJSON() });
   map.addLayer({ id: "sel-line", type: "line", source: "sel", paint: { "line-color": selColor(), "line-width": 3 } });
+  map.addSource("visits", { type: "geojson", data: visitsGeoJSON() });
+  map.addLayer({ id: "visits", type: "circle", source: "visits", paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
+  map.on("click", "visits", (e) => selectCell(e.features[0].properties.cell, false));
 }
 async function initGL() {
   const map = new maplibregl.Map({ container: "map", style: STYLES.streets, center: [DEFAULT_AREA.lon, DEFAULT_AREA.lat], zoom: 13, attributionControl: { compact: false, customAttribution: ATTRIB } });
@@ -825,6 +833,7 @@ function updateMapData() {
     map.getSource("outline").setData(areaOutline());
     map.getSource("sel").setData(selGeoJSON());
   } else drawLeafletCells();
+  drawVisitsOnMap();
 }
 function drawArea(fit) {
   if (!mapReady() || !state.area) return;
@@ -913,7 +922,7 @@ function selectCell(id, fly) {
       ${c.st.length ? `<p><b>Streets in this block:</b> ${esc(c.st.join(", "))}</p>` : `<p>No street names are mapped in this block, so use the GPS point.</p>`}
       <div class="pd-btns"><a class="btn btn-primary" href="${gmaps(c.lat, c.lon)}" target="_blank" rel="noopener">Directions in Google Maps</a></div>
     </div>
-    <div class="ml-fact"><span class="ml-txt">Money at stake a year</span><span class="ml-num">${fmtR(c.gapR)}</span></div>
+    <div class="ml-fact"><span class="ml-txt">Estimated loss a month<small>${fmtR(c.gapR)} a year, at R${state.settings.tariff.toFixed(2)} per kWh</small></span><span class="ml-num">${fmtR(c.gapR / 12)}</span></div>
     <div class="ml-fact"><span class="ml-txt">Expected electricity not billed</span><span class="ml-num">${Math.round(c.gapPct)}<small>%</small></span></div>
     <div class="gt-mini">
       <div><span>Buildings</span><b>${c.n}</b></div>
@@ -924,10 +933,14 @@ function selectCell(id, fly) {
     ${state.billing && !c.accounts ? `<ul class="gt-flags"><li><b>No accounts</b> from your file fall in this block. Check first whether Eskom supplies it directly, or whether its accounts are missing a location.</li></ul>` : ""}
     ${state.billing && (c.zero || c.disc || c.est) ? `<ul class="gt-flags">${c.zero ? `<li><b>${c.zero}</b> accounts here billed or bought nothing in 12 months</li>` : ""}${c.disc ? `<li><b>${c.disc}</b> disconnected or blocked accounts</li>` : ""}${c.est ? `<li><b>${c.est}</b> accounts mostly on estimated readings</li>` : ""}</ul>` : ""}
     ${c.months ? `<h3>Month by month${state.billing ? "" : " (sample)"}</h3><p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, ${state.billing ? `${esc(state.billing.months[0])} to ${esc(state.billing.months[11])}` : "July 2025 to June 2026"}</p>${barChart(c)}` : ""}
-    <div class="pd-btns gt-cardbtns"><button class="btn ${job ? "btn-ghost" : "btn-primary"}" type="button" id="add-job" ${job ? "disabled" : ""}>${job ? "On the inspection list" : "Add to the inspection list"}</button></div>`;
+    ${visitsHere(c)}
+    <div class="pd-btns gt-cardbtns"><button class="btn btn-primary" type="button" id="open-visit">Record a crew visit</button><button class="btn ${job ? "btn-ghost" : "btn-primary"}" type="button" id="add-job" ${job ? "disabled" : ""}>${job ? "On the inspection list" : "Add to the inspection list"}</button></div>
+    <div id="visit-slot"></div>`;
   $("[data-copy]", card).addEventListener("click", (e) => { navigator.clipboard?.writeText(e.target.dataset.copy); e.target.textContent = "Copied"; });
   const btn = $("#add-job");
   if (!job) btn.addEventListener("click", () => { addJob(c); btn.textContent = "Added to the inspection list"; btn.disabled = true; btn.className = "btn btn-ghost"; renderAct(); });
+  $("#open-visit").addEventListener("click", () => openVisitForm(c));
+  if (state.visitFormFor === id) openVisitForm(c);
   if (fly && window.innerWidth < 900) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function barChart(c) {
@@ -948,8 +961,8 @@ function addJob(c) {
     sample: !state.billing, status: "Planned", note: "", added: new Date().toISOString() });
   store.set("gt_jobs", state.jobs);
 }
-const STATUSES = ["Planned", "In progress", "Done", "No issue found"];
 function renderAct() {
+  state.jobs.sort((x, y) => (y.gapR || 0) - (x.gapR || 0));
   const topN = 15, rec = +$("#rec").value / 100;
   $("#rec-label").textContent = `${Math.round(rec * 100)}%`;
   $("#topn-label").textContent = topN;
@@ -961,27 +974,27 @@ function renderAct() {
     [fmtR(stake * rec), "a year recovered at this rate"],
     [fmtKwh(kwh * rec), "a year billed again"],
   ]);
-  $("#tariff-note").textContent = `Uses R${state.settings.tariff.toFixed(2)} per kWh and ${state.settings.kwh} kWh per building a month. You can change both under “Use your own billing”.`;
+  $("#tariff-note").textContent = `Uses R${state.settings.tariff.toFixed(2)} per kWh${state.settings.tariff === TARIFF_DEFAULT ? ` (${TARIFF_SOURCE})` : ""} and ${state.settings.kwh} kWh per building a month. You can change both in step 4.`;
+  renderVisits();
   const sugg = top.filter((c) => !state.jobs.some((j) => j.id === c.id)).slice(0, 8);
   const rowsJobs = state.jobs.map((j, i) => `<tr>
       <td class="l"><b>${esc(j.place)}</b><small>${esc(j.area)} · GPS ${j.lat.toFixed(5)}, ${j.lon.toFixed(5)}${j.address ? ` · near ${esc(j.address)}` : ""}</small></td>
-      <td>${j.n}</td><td>${j.gapPct}%${j.sample ? "<small>sample</small>" : ""}</td><td>${fmtR(j.gapR)}</td>
-      <td class="l gt-status"><select class="pd-select" data-status="${i}" aria-label="Status of this job">${STATUSES.map((s) => `<option ${s === j.status ? "selected" : ""}>${s}</option>`).join("")}</select>
-        <input class="pd-input" data-note="${i}" placeholder="What the crew found" value="${esc(j.note)}" aria-label="What the crew found"></td>
-      <td class="l gt-acts"><a class="pd-btn" href="${gmaps(j.lat, j.lon)}" target="_blank" rel="noopener">Directions</a><button class="pd-btn" type="button" data-goto="${i}">Show on map</button><button class="pd-btn quiet" type="button" data-del="${i}">Remove</button></td></tr>`).join("");
+      <td>${j.n}</td><td>${j.gapPct}%${j.sample ? "<small>sample</small>" : ""}</td><td>${fmtR(j.gapR / 12)}</td>
+      <td class="l gt-status">${jobStatus(j)}</td>
+      <td class="l gt-acts"><a class="pd-btn" href="${gmaps(j.lat, j.lon)}" target="_blank" rel="noopener">Directions</a><button class="pd-btn on" type="button" data-visit="${i}">Record visit</button><button class="pd-btn" type="button" data-goto="${i}">Show on map</button><button class="pd-btn quiet" type="button" data-del="${i}">Remove</button></td></tr>`).join("");
   const rowsSugg = sugg.map((c) => `<tr class="gt-sugg">
       <td class="l"><b>${esc(placeName(c))}</b><small>${esc(state.areaName)} · GPS ${gps(c)}</small></td>
-      <td>${c.n}</td><td>${Math.round(c.gapPct)}%</td><td>${fmtR(c.gapR)}</td>
+      <td>${c.n}</td><td>${Math.round(c.gapPct)}%</td><td>${fmtR(c.gapR / 12)}</td>
       <td class="l"><span class="pd-tag">Suggested</span></td>
       <td class="l gt-acts"><button class="pd-btn on" type="button" data-add="${c.id}">Add to list</button><button class="pd-btn" type="button" data-gotocell="${c.id}">Show on map</button></td></tr>`).join("");
   $("#job-table tbody").innerHTML = (rowsJobs + rowsSugg) || `<tr><td colspan="6" class="l">Choose an area in step 1 to see suggested jobs.</td></tr>`;
   $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} on the list. The list is saved in this browser.` : "Nothing on the list yet. Add the suggested hotspots below, or any block from the map.";
   $("#export-jobs").disabled = !state.jobs.length;
-  $$("[data-status]").forEach((s) => s.addEventListener("change", () => { state.jobs[+s.dataset.status].status = s.value; store.set("gt_jobs", state.jobs); }));
-  $$("[data-note]").forEach((s) => s.addEventListener("change", () => { state.jobs[+s.dataset.note].note = s.value; store.set("gt_jobs", state.jobs); }));
+  store.set("gt_jobs", state.jobs);
   $$("[data-del]").forEach((b) => b.addEventListener("click", () => { state.jobs.splice(+b.dataset.del, 1); store.set("gt_jobs", state.jobs); renderAct(); }));
   $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); renderAct(); }));
   $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { goTo("locate-body"); selectCell(b.dataset.gotocell, true); }));
+  $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { state.visitFormFor = state.jobs[+b.dataset.visit].id; b.closest("tr").querySelector("[data-goto]").click(); }));
   $$("[data-goto]").forEach((b) => b.addEventListener("click", async () => {
     const j = state.jobs[+b.dataset.goto];
     const k = j.id.split("|")[0], [la, lo, r] = k.split(",").map(Number);
@@ -990,20 +1003,196 @@ function renderAct() {
   }));
 }
 function exportJobs() {
-  const cols = ["Place", "Streets in the square", "Suburb", "Nearest numbered address", "Area", "Grid ref", "Latitude", "Longitude", "Google Maps", "Buildings", "% not billed", "Rand at stake a year", "Billing", "Status", "Crew note", "Added"];
+  const cols = ["Place", "Streets in the square", "Suburb", "Nearest numbered address", "Area", "Grid ref", "Latitude", "Longitude", "Google Maps", "Buildings", "% not billed", "Rand lost a month", "Rand lost a year", "Billing", "Latest crew visit", "Crew note", "Added"];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [cols.map(q).join(",")].concat(state.jobs.map((j) => [j.place, (j.streets || []).join("; "), j.suburb, j.address, j.area, j.ref, j.lat, j.lon, gmaps(j.lat, j.lon), j.n, j.gapPct, j.gapR, j.sample ? "sample" : "municipal file", j.status, j.note, j.added.slice(0, 10)].map(q).join(",")));
+  const lines = [cols.map(q).join(",")].concat(state.jobs.map((j) => [j.place, (j.streets || []).join("; "), j.suburb, j.address, j.area, j.ref, j.lat, j.lon, gmaps(j.lat, j.lon), j.n, j.gapPct, Math.round(j.gapR / 12), j.gapR, j.sample ? "sample" : "municipal file", latestVisit(j.id) ? OUTCOMES[latestVisit(j.id).outcome].label : "Not visited", latestVisit(j.id)?.note || "", j.added.slice(0, 10)].map(q).join(",")));
   download(`gridtrace-inspection-list-${new Date().toISOString().slice(0, 10)}.csv`, lines.join("\n"));
 }
 $("#rec").addEventListener("input", renderAct);
 $("#export-jobs").addEventListener("click", exportJobs);
 $("#print-jobs").addEventListener("click", () => { document.body.classList.add("print-jobs"); window.print(); setTimeout(() => document.body.classList.remove("print-jobs"), 500); });
 
+// ---------- crew visits ----------
+// Crews record what they found at a hotspot. Visits are saved to Supabase under a random team code,
+// so everyone with the crew link sees the same results. There is no public read: only the team code reads its visits.
+const OUTCOMES = {
+  illegal: { label: "Illegal connection", problem: true, color: "#7C3AED" },
+  tampered: { label: "Tampered or bypassed meter", problem: true, color: "#7C3AED" },
+  empty: { label: "Empty building", problem: false, color: "#0C1016" },
+  fine: { label: "All fine", problem: false, color: "#0C1016" },
+  other: { label: "Something else", problem: false, color: "#0C1016" },
+};
+const TEAM_RE = /^[a-z0-9]{16,40}$/;
+const PHOTO_BUCKET = "gt-visit-photos";
+const photoUrl = (path) => `${CFG.supabaseUrl}/storage/v1/object/public/${PHOTO_BUCKET}/${path}`;
+function initTeam() {
+  const fromUrl = new URLSearchParams(location.search).get("team");
+  let t = fromUrl && TEAM_RE.test(fromUrl) ? fromUrl : store.get("gt_team", null);
+  if (!t || !TEAM_RE.test(t)) {
+    const b = crypto.getRandomValues(new Uint8Array(24));
+    t = [...b].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
+  }
+  state.team = t; store.set("gt_team", t);
+  $("#copy-crew-link").addEventListener("click", (e) => {
+    const a = state.area, u = `${location.origin}${location.pathname}?team=${state.team}${a ? `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}` : ""}`;
+    navigator.clipboard?.writeText(u).then(() => (e.target.textContent = "Crew link copied"), () => prompt("Copy this link for your crews", u));
+  });
+  $("#toggle-sample-visits").addEventListener("click", () => { state.sampleVisits = !state.sampleVisits; afterVisitsChange(); });
+}
+async function loadVisits() {
+  const { data, error } = await sb.rpc("gt_team_visits", { p_team: state.team });
+  if (error) { console.warn(error); $("#visit-note").textContent = "Crew visits could not be loaded just now. Please refresh in a minute."; return; }
+  state.visits = data || [];
+  afterVisitsChange();
+}
+function afterVisitsChange() {
+  renderVisits(); drawVisitsOnMap();
+  if (state.selectedId && $("#cell-card .ml-cardtop")) selectCell(state.selectedId, false);
+  renderActStatusOnly();
+}
+function renderActStatusOnly() { $$("#job-table .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); }); }
+// Sample visits, made up from the top hotspots so the results can be seen before any crew goes out. Never saved.
+function sampleVisits() {
+  const pick = ["illegal", "fine", "tampered", "illegal", "empty", "illegal", "fine", "other"];
+  return state.hot.slice(0, 8).map((c, i) => ({
+    id: `sample-${i}`, sample: true, cell_id: c.id, area: state.areaName, place: placeName(c), lat: c.lat, lon: c.lon,
+    outcome: pick[i], connections: pick[i] === "illegal" ? 1 + (i % 3) : pick[i] === "tampered" ? 1 : 0,
+    note: { illegal: "Cable run from a neighbour's meter box", tampered: "Seal broken, meter bypassed", empty: "House locked, no one living there", fine: "Meters match the buildings", other: "Backyard rooms on one prepaid meter" }[pick[i]],
+    photo_path: null, kwh_month: state.settings.kwh, tariff: state.settings.tariff,
+    created_at: new Date(Date.now() - (i + 1) * 86400000 * 1.5).toISOString(),
+  }));
+}
+const allVisits = () => (state.sampleVisits ? sampleVisits() : []).concat(state.visits);
+const latestVisit = (cellId) => allVisits().find((v) => v.cell_id === cellId);
+const recoveredMonth = (v) => (OUTCOMES[v.outcome]?.problem ? (v.connections || 0) * (v.kwh_month ?? state.settings.kwh) * (v.tariff ?? state.settings.tariff) : 0);
+const shortDate = (t) => new Date(t).toLocaleDateString("en-ZA", { day: "numeric", month: "short" });
+function jobStatus(j) {
+  const v = latestVisit(j.id);
+  if (!v) return `<span class="gt-vtag none">Not visited yet</span>`;
+  return `<span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span><small>${shortDate(v.created_at)}${v.sample ? " · sample" : ""}${v.note ? ` · ${esc(v.note)}` : ""}</small>`;
+}
+function renderVisits() {
+  const vs = allVisits(), problems = vs.filter((v) => OUTCOMES[v.outcome]?.problem);
+  const conns = problems.reduce((s, v) => s + (v.connections || 0), 0), rec = vs.reduce((s, v) => s + recoveredMonth(v), 0);
+  const smp = state.sampleVisits ? " (sample)" : "";
+  $("#toggle-sample-visits").textContent = state.sampleVisits ? "Hide sample results" : "Show sample results";
+  $("#toggle-sample-visits").hidden = !state.hot.length && !state.sampleVisits;
+  $("#visit-sub").textContent = vs.length ? `${vs.length} visit${vs.length === 1 ? "" : "s"} recorded${state.sampleVisits ? ", including made-up sample visits" : ""}. Crews record visits from any hotspot card.` : "No visits yet. Send the crew link to your crews, and they record what they find from any hotspot card.";
+  $("#visit-kpis").innerHTML = tiles([
+    [fmtN(vs.length), `visits recorded${smp}`],
+    [fmtN(conns), `illegal connections and tampered meters found${smp}`],
+    [fmtR(rec), `recovered so far, a month${smp}`],
+    [fmtR(rec * 12), `recovered so far, a year${smp}`],
+  ]);
+  $("#visit-note").textContent = `Each illegal connection or tampered meter counts as one household's typical use (${state.settings.kwh} kWh a month) at R${state.settings.tariff.toFixed(2)} per kWh, once it is fixed and billed. Empty buildings and "all fine" visits add nothing.`;
+  $("#visit-list").innerHTML = vs.slice(0, 40).map((v) => `
+    <li><div class="gt-vmain"><span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span>${v.sample ? `<span class="pd-tag">Sample</span>` : ""}
+      <b>${esc(v.place || "A hotspot")}</b><small>${esc(v.area || "")} · ${shortDate(v.created_at)}${recoveredMonth(v) ? ` · about ${fmtR(recoveredMonth(v))} a month` : ""}</small>
+      ${v.note ? `<p>${esc(v.note)}</p>` : ""}</div>
+      ${v.photo_path ? `<a class="gt-vphoto" href="${photoUrl(v.photo_path)}" target="_blank" rel="noopener"><img src="${photoUrl(v.photo_path)}" alt="Photo the crew took" loading="lazy"></a>` : ""}
+      <div class="gt-vacts"><button class="pd-btn" type="button" data-vgo="${esc(v.cell_id)}">Show on map</button>${v.sample ? "" : `<button class="pd-btn quiet" type="button" data-vdel="${v.id}">Delete</button>`}</div></li>`).join("");
+  $$("[data-vgo]").forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.vgo, k = id.split("|")[0], [la, lo, r] = k.split(",").map(Number), v = allVisits().find((x) => x.cell_id === id);
+    if (state.area?.key !== k) await openArea(la, lo, r, v?.area || null, false);
+    goTo("locate-body"); selectCell(id, true);
+  }));
+  $$("[data-vdel]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Delete this visit for everyone on your team?")) return;
+    const { error } = await sb.rpc("gt_delete_visit", { p_team: state.team, p_id: b.dataset.vdel });
+    if (error) { b.textContent = "Could not delete"; return; }
+    state.visits = state.visits.filter((v) => v.id !== b.dataset.vdel); afterVisitsChange();
+  }));
+}
+function visitsHere(c) {
+  const vs = allVisits().filter((v) => v.cell_id === c.id);
+  if (!vs.length) return "";
+  return `<h3>Crew visits here</h3><ul class="gt-vhere">${vs.slice(0, 5).map((v) => `<li><span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span> ${shortDate(v.created_at)}${v.sample ? " · sample" : ""}${v.note ? ` · ${esc(v.note)}` : ""}</li>`).join("")}</ul>`;
+}
+function visitsGeoJSON() {
+  const seen = new Set(), feats = [];
+  for (const v of allVisits()) {
+    if (seen.has(v.cell_id)) continue; seen.add(v.cell_id);
+    feats.push({ type: "Feature", properties: { cell: v.cell_id, color: OUTCOMES[v.outcome].color }, geometry: { type: "Point", coordinates: [v.lon, v.lat] } });
+  }
+  return { type: "FeatureCollection", features: feats };
+}
+function drawVisitsOnMap() {
+  if (!mapReady()) return;
+  const map = state.map;
+  if (state.mapKind === "gl") { map.getSource("visits")?.setData(visitsGeoJSON()); return; }
+  if (state.visitLayer) map.removeLayer(state.visitLayer);
+  state.visitLayer = L.layerGroup(visitsGeoJSON().features.map((f) => L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], { radius: 7, color: "#fff", weight: 2, fillColor: f.properties.color, fillOpacity: 1 })
+    .on("click", () => selectCell(f.properties.cell, false)))).addTo(map);
+}
+function openVisitForm(c) {
+  state.visitFormFor = null;
+  const slot = $("#visit-slot"); if (!slot) return;
+  $("#open-visit").hidden = true;
+  slot.innerHTML = `
+    <form class="gt-vform" id="visit-form">
+      <h3>What did the crew find?</h3>
+      <div class="gt-vopts" role="radiogroup" aria-label="What the crew found">${Object.entries(OUTCOMES).map(([k, o]) => `<label><input type="radio" name="outcome" value="${k}" required> ${o.label}</label>`).join("")}</div>
+      <div class="pd-field" id="vconn-wrap" hidden><label for="vconn">How many connections or meters?</label><input class="pd-input" type="number" id="vconn" min="1" max="50" value="1" inputmode="numeric"></div>
+      <div class="pd-field"><label for="vnote">Note (optional)</label><textarea class="pd-input" id="vnote" rows="2" maxlength="500" placeholder="For example: cable run from a neighbour's meter box"></textarea></div>
+      <div class="pd-field"><label class="gt-file" for="vphoto">Add a photo (optional)</label><input type="file" id="vphoto" accept="image/*" capture="environment" hidden><span class="gt-hint" id="vphoto-name">Photograph the meter or connection, not people. Leave names, ID and phone numbers out of the note.</span></div>
+      <div class="pd-btns"><button class="btn btn-primary" type="submit" id="vsave">Save visit</button><button class="btn btn-ghost" type="button" id="vcancel">Cancel</button></div>
+      <p class="gt-hint" id="vmsg" role="status"></p>
+    </form>`;
+  const form = $("#visit-form");
+  form.addEventListener("change", (e) => { if (e.target.name === "outcome") $("#vconn-wrap").hidden = !OUTCOMES[e.target.value].problem; });
+  $("#vphoto").addEventListener("change", (e) => { const f = e.target.files?.[0]; $("#vphoto-name").textContent = f ? `Photo added: ${f.name}` : ""; });
+  $("#vcancel").addEventListener("click", () => { slot.innerHTML = ""; $("#open-visit").hidden = false; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const outcome = form.outcome.value, msg = $("#vmsg"), btn = $("#vsave");
+    if (!outcome) { msg.textContent = "Pick what the crew found."; return; }
+    btn.disabled = true; msg.textContent = "Saving…";
+    try {
+      let photo_path = null;
+      const file = $("#vphoto").files?.[0];
+      if (file) {
+        msg.textContent = "Saving the photo…";
+        const blob = await shrinkPhoto(file);
+        photo_path = `${state.team}/${crypto.randomUUID()}.jpg`;
+        const up = await sb.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: "image/jpeg", upsert: false });
+        if (up.error) throw up.error;
+      }
+      const row = {
+        team: state.team, cell_id: c.id, area: (state.areaName || "").slice(0, 120), place: placeName(c).slice(0, 200), lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6),
+        outcome, connections: OUTCOMES[outcome].problem ? Math.min(50, Math.max(1, Math.round(+$("#vconn").value || 1))) : 0,
+        note: $("#vnote").value.trim().slice(0, 500) || null, photo_path, kwh_month: state.settings.kwh, tariff: state.settings.tariff,
+      };
+      const { error } = await sb.from("gt_visits").insert(row);
+      if (error) throw error;
+      slot.innerHTML = ""; $("#open-visit").hidden = false;
+      await loadVisits();
+    } catch (err) {
+      console.warn(err);
+      btn.disabled = false;
+      msg.textContent = "The visit could not be saved. Check the phone's signal and press Save again.";
+    }
+  });
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+// Shrink a phone photo to at most 1280 px and re-save it as JPEG. Re-saving also drops the photo's hidden location data.
+async function shrinkPhoto(file) {
+  const img = await createImageBitmap(file);
+  for (const [max, q] of [[1280, 0.72], [960, 0.6], [720, 0.5]]) {
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", q));
+    if (blob && blob.size < 580000) return blob;
+  }
+  throw new Error("photo too large");
+}
+
 // ---------- settings ----------
 function initSettings() {
+  if (state.settings.tariff === 2.6) { state.settings.tariff = TARIFF_DEFAULT; store.set("gt_settings", state.settings); }
   $("#set-kwh").value = state.settings.kwh; $("#set-tariff").value = state.settings.tariff;
   const save = () => {
-    const kwh = Math.min(3000, Math.max(20, +$("#set-kwh").value || 300)), tariff = Math.min(20, Math.max(0.2, +$("#set-tariff").value || 2.6));
+    const kwh = Math.min(3000, Math.max(20, +$("#set-kwh").value || 300)), tariff = Math.min(20, Math.max(0.2, +$("#set-tariff").value || TARIFF_DEFAULT));
     state.settings = { kwh, tariff }; store.set("gt_settings", state.settings); refreshAfterChange();
   };
   $("#set-kwh").addEventListener("change", save); $("#set-tariff").addEventListener("change", save);
@@ -1022,7 +1211,8 @@ function areaFromHash() {
   return m ? { lat: +m[1], lon: +m[2], r: +m[3], name: null } : null;
 }
 drawSteps();
-initSearch(); initSettings(); renderAct();
+initTeam();
+initSearch(); initSettings(); renderAct(); loadVisits();
 loadFinance().then(initScreen).catch((e) => {
   console.error(e);
   $("#screen-kpis").innerHTML = `<li><b>–</b><span>The municipal figures could not be loaded just now. Please refresh in a minute.</span></li>`;

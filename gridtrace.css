@@ -153,7 +153,7 @@
 .gt-jobs td:nth-child(1) small,.gt-jobs td:nth-child(1) span{display:block;font-weight:400;font-size:.9rem;color:var(--faint);margin-top:.2rem}
 .gt-jobs td:nth-child(2)::before{content:"Buildings ";color:var(--faint)}
 .gt-jobs td:nth-child(3)::before{content:"Not billed ";color:var(--faint)}
-.gt-jobs td:nth-child(4)::before{content:"At stake a year ";color:var(--faint)}
+.gt-jobs td:nth-child(4)::before{content:"Loss a month ";color:var(--faint)}
 .gt-jobs td:nth-child(2),.gt-jobs td:nth-child(3),.gt-jobs td:nth-child(4){flex:none;font-variant-numeric:tabular-nums}
 .gt-jobs td:nth-child(3) small,.gt-jobs td:nth-child(3) span{display:inline;margin-left:.25rem;color:var(--faint)}
 .gt-jobs td:nth-child(5){flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem}
@@ -194,3 +194,44 @@
 .gt-legend{top:62px;bottom:auto}
 @media (max-width:560px){.gt-legend{top:52px;left:8px;right:auto;width:200px}}
 .gt-legend.dim{display:none}
+/* rand a month in the hotspot list */
+.gt-r small{display:block;font-size:.74rem;font-weight:400;color:var(--faint);text-align:right}
+.ml-txt small{display:block;font-size:.86rem;color:rgba(6,8,11,.62);margin-top:.15rem}
+.gt-hint{display:block;font-size:.86rem;color:var(--faint);margin-top:.35rem;line-height:1.4}
+/* crew visits */
+.gt-vtag{display:inline-block;padding:.18rem .55rem;border-radius:999px;font-size:.84rem;font-weight:500;line-height:1.3}
+.gt-vtag.bad{background:rgba(124,58,237,.16);color:#C4B5FD}
+.gt-vtag.ok{background:rgba(142,216,194,.14);color:#8ED8C2}
+.gt-vtag.none{background:transparent;color:var(--faint);padding-left:0}
+.gt-status small{display:block;color:var(--faint);font-size:.86rem;margin-top:.25rem}
+.gt-visithead{margin-top:1.6rem}
+.gt-visits{list-style:none;margin:.4rem 0 1.6rem;padding:0;display:grid;gap:.6rem}
+.gt-visits li{display:grid;grid-template-columns:1fr auto;gap:.6rem 1rem;padding:.9rem 1rem;border:1px solid var(--line);border-radius:12px;background:var(--bg-2)}
+.gt-vmain b{display:block;font-weight:500;color:var(--text);margin-top:.4rem}
+.gt-vmain small{display:block;color:var(--faint);font-size:.88rem}
+.gt-vmain p{margin:.4rem 0 0;color:var(--dim);font-size:.95rem}
+.gt-vmain .pd-tag{margin-left:.4rem}
+.gt-vphoto img{display:block;width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.gt-vacts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.5rem}
+.gt-vacts .pd-btn{min-height:38px;padding:.35rem .75rem;font-size:.88rem}
+.gt-vacts .pd-btn.quiet{padding-left:0;padding-right:0}
+/* inside the light hotspot card */
+.gt-card .gt-vtag.bad{background:rgba(124,58,237,.14);color:#5B21B6}
+.gt-card .gt-vtag.ok{background:rgba(6,8,11,.07);color:#24312D}
+.gt-card .gt-hint{color:rgba(6,8,11,.62)}
+.gt-vhere{list-style:none;margin:.3rem 0 .6rem;padding:0;display:grid;gap:.4rem;font-size:.95rem;color:rgba(6,8,11,.75)}
+.gt-vform{border-top:1px solid rgba(6,8,11,.12);margin-top:1rem;padding-top:1rem}
+.gt-vform h3{margin-top:0!important}
+.gt-vopts{display:grid;gap:.45rem;margin:.4rem 0 .9rem}
+.gt-vopts label{display:flex;align-items:center;gap:.6rem;min-height:48px;padding:.5rem .8rem;border:1px solid rgba(6,8,11,.2);border-radius:10px;cursor:pointer;font-size:1rem}
+.gt-vopts label:has(input:checked){border-color:#0C1016;background:rgba(6,8,11,.06);font-weight:500}
+.gt-vopts input{width:20px;height:20px;accent-color:#0C1016}
+.gt-vform .pd-field{margin-bottom:.8rem}
+.gt-vform label{color:rgba(6,8,11,.85)}
+.gt-vform .pd-input{width:100%;background:#fff;color:#0C1016;border:1px solid rgba(6,8,11,.25);border-radius:10px;padding:.6rem .7rem;font:inherit;font-size:1rem}
+.gt-vform .gt-file{display:inline-flex;min-height:44px;padding:.5rem .9rem;border:1px solid rgba(6,8,11,.3);border-radius:10px;font-weight:500}
+.gt-vform .btn-primary{background:var(--bg)!important;color:#F2EFE8!important}
+.gt-vform .btn-ghost{color:var(--bg);border-color:rgba(6,8,11,.3)}
+.gt-legend-v{display:flex;flex-wrap:wrap;gap:.25rem .8rem;font-size:.78rem}
+.gt-legend-v i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid #fff;margin-right:.3rem;vertical-align:-1px}
+@media (max-width:560px){.gt-visits li{grid-template-columns:1fr}.gt-vphoto img{width:100%;height:160px}}

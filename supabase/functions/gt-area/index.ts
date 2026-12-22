@@ -3,8 +3,11 @@
 //   Results are cached for 30 days and calls are rate-limited to stay inside the services' usage policies.
 // op=area -> backup analysis of an area (up to 4 km by 4 km) for browsers that cannot reach Overpass themselves.
 //   Browsers normally read buildings and streets straight from Overpass (see app.js).
+// op=load_tiles (token-protected) -> fills gt_places from the place names in OpenFreeMap vector tiles (OpenStreetMap data).
 // op=load_places (token-protected) -> fills gt_places, GridTrace's own list of South African place names.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { VectorTile } from "npm:@mapbox/vector-tile@2.0.3";
+import Pbf from "npm:pbf@4.0.1";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const UA = "Root7-GridTrace/1.0 (+https://root7.co.za; hello@root7.co.za)";
@@ -167,6 +170,78 @@ async function area(latIn: number, lonIn: number, rIn: number) {
   return out;
 }
 
+
+// ---------- load place names from OpenFreeMap vector tiles (protected) ----------
+// South Africa's neighbours (world.geo.json outlines, from Natural Earth, public domain). A place inside South Africa's
+// box and outside every neighbour counts as South African; this keeps coastal suburbs that a rough coastline would cut off.
+let neighbours: number[][][][] | null = null;
+async function loadNeighbours() {
+  if (neighbours) return neighbours;
+  const out: number[][][][] = [];
+  for (const iso of ["LSO", "SWZ", "NAM", "BWA", "ZWE", "MOZ"]) {
+    const gj = await (await fetch(`https://cdn.jsdelivr.net/gh/johan/world.geo.json@master/countries/${iso}.geo.json`)).json();
+    const g = gj.features[0].geometry;
+    out.push(...(g.type === "Polygon" ? [g.coordinates] : g.coordinates));
+  }
+  return (neighbours = out);
+}
+function inRing(lon: number, lat: number, ring: number[][]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+async function inSA(lon: number, lat: number) {
+  if (!(lat >= SA.s && lat <= SA.n && lon >= SA.w && lon <= SA.e)) return false;
+  for (const poly of await loadNeighbours()) if (inRing(lon, lat, poly[0]) && !poly.slice(1).some((h) => inRing(lon, lat, h))) return false;
+  return true;
+}
+const KEEP = new Set(["city", "town", "village", "suburb", "neighbourhood", "quarter", "hamlet", "locality", "township", "isolated_dwelling"]);
+let tileTpl = "";
+async function loadTiles(z: number, x0: number, x1: number, y0: number, y1: number, dry: boolean) {
+  if (!tileTpl) tileTpl = (await (await fetch("https://tiles.openfreemap.org/planet")).json()).tiles[0];
+  const jobs: [number, number][] = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push([x, y]);
+  if (jobs.length > 600) throw new Error("too many tiles in one call");
+  const N = 2 ** z, rows = new Map<string, any>(), classes: Record<string, number> = {};
+  let fetched = 0, failed = 0, outside = 0;
+  const now = new Date().toISOString();
+  const work = async () => {
+    while (jobs.length) {
+      const [tx, ty] = jobs.pop()!;
+      try {
+        const res = await fetch(tileTpl.replace("{z}", String(z)).replace("{x}", String(tx)).replace("{y}", String(ty)), { headers: { "User-Agent": UA } });
+        if (res.status === 204 || res.status === 404) { fetched++; continue; }
+        if (!res.ok) { failed++; continue; }
+        fetched++;
+        const L = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer()))).layers.place;
+        if (!L) continue;
+        for (let i = 0; i < L.length; i++) {
+          const f = L.feature(i), kind = String(f.properties.class ?? ""), name = String(f.properties["name:latin"] ?? f.properties.name ?? "");
+          if (!KEEP.has(kind) || !name) continue;
+          const p = f.loadGeometry()[0][0];
+          if (p.x < 0 || p.y < 0 || p.x >= f.extent || p.y >= f.extent) continue;
+          const X = (tx + p.x / f.extent) / N, Y = (ty + p.y / f.extent) / N;
+          const lon = X * 360 - 180, lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180) / Math.PI;
+          if (!(await inSA(lon, lat))) { outside++; continue; }
+          classes[kind] = (classes[kind] ?? 0) + 1;
+          const id = `t${name.toLowerCase()}|${lat.toFixed(3)},${lon.toFixed(3)}`;
+          rows.set(id, { osm_id: id, name, kind, lat: +lat.toFixed(6), lon: +lon.toFixed(6), province: null, population: null, retrieved_at: now });
+        }
+      } catch { failed++; }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  const list = [...rows.values()];
+  if (!dry) for (let i = 0; i < list.length; i += 1000) {
+    const { error } = await sb.from("gt_places").upsert(list.slice(i, i + 1000), { onConflict: "osm_id" });
+    if (error) throw error;
+  }
+  return { z, tiles: fetched, failed, outside, places: list.length, classes, sample: list.slice(0, 8).map((r) => `${r.name} (${r.kind})`) };
+}
+
 // ---------- load places (protected; fills gt_places from OpenStreetMap, one province at a time) ----------
 const PROVINCES: Record<string, string> = { "ZA-EC": "Eastern Cape", "ZA-FS": "Free State", "ZA-GP": "Gauteng", "ZA-KZN": "KwaZulu-Natal", "ZA-LP": "Limpopo", "ZA-MP": "Mpumalanga", "ZA-NC": "Northern Cape", "ZA-NW": "North West", "ZA-WC": "Western Cape" };
 async function loadPlaces(code: string) {
@@ -195,6 +270,11 @@ Deno.serve(async (req) => {
     const op = p("op");
     if (op === "search") return json(await search(String(p("q") ?? "")));
     if (op === "area") return json(await area(+p("lat"), +p("lon"), +(p("r") ?? 2)));
+    if (op === "load_tiles") {
+      const { data: cfg } = await sb.from("elh_private_config").select("value").eq("key", "ingest_token").single();
+      if (!cfg || req.headers.get("x-elh-token") !== cfg.value) return json({ error: "forbidden" }, 403);
+      return json(await loadTiles(+p("z"), +p("x0"), +p("x1"), +p("y0"), +p("y1"), String(p("dry")) === "1"));
+    }
     if (op === "load_places") {
       const { data: cfg } = await sb.from("elh_private_config").select("value").eq("key", "ingest_token").single();
       if (!cfg || req.headers.get("x-elh-token") !== cfg.value) return json({ error: "forbidden" }, 403);

@@ -144,15 +144,23 @@ async function searchPlaces(v, includeStreets = false) {
   if (!includeStreets) return;
   try {
     const res = await fetch(`${SEARCH_FN}?op=search&q=${encodeURIComponent(v)}`);
-    const j = await res.json();
+    const j = await res.json().catch(() => ({}));
     if (seq !== searchSeq) return;
+    // If GridTrace's cloud search finds nothing, ask OpenStreetMap's own search from this browser (one search per press, as its rules ask).
+    if (!(j.results || []).length) {
+      try {
+        const nr = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=za&limit=8&accept-language=en&q=${encodeURIComponent(v)}`);
+        if (nr.ok) j.results = (await nr.json()).map((r) => ({ name: r.name || r.display_name.split(",")[0], display: r.display_name, lat: +r.lat, lon: +r.lon }));
+      } catch { /* keep towns and suburbs */ }
+      if (seq !== searchSeq) return;
+    }
     const seen = new Set(items.map((it) => `${(+it.lat).toFixed(3)},${(+it.lon).toFixed(3)}`));
     for (const r of j.results || []) {
       const k = `${(+r.lat).toFixed(3)},${(+r.lon).toFixed(3)}`;
       if (seen.has(k)) continue; seen.add(k);
       items.push({ name: r.name, sub: r.display.split(", ").slice(1, 4).join(", "), lat: +r.lat, lon: +r.lon });
     }
-    render(res.ok ? "" : "The street search is busy just now. Towns and suburbs still work.");
+    render((j.results || []).length || res.ok ? "" : "The street search is busy just now. Towns and suburbs still work.");
   } catch { render("The street search is unavailable just now. Towns and suburbs still work."); }
 }
 

@@ -154,3 +154,8 @@ table.src td { padding: 8px; border-bottom: 1px solid var(--line); vertical-alig
 .leaflet-control-attribution a { color: var(--muted) !important; }
 .leaflet-bar a { background: #12181b; color: #ece8df; border-color: #263034; }
 .leaflet-bar a:hover { background: #1a2226; }
+.legend, .cell-card { z-index: 1000; }
+.side { scrollbar-color: #2a3438 transparent; scrollbar-width: thin; }
+.side::-webkit-scrollbar { width: 8px; }
+.side::-webkit-scrollbar-thumb { background: #2a3438; border-radius: 4px; }
+.side::-webkit-scrollbar-track { background: transparent; }

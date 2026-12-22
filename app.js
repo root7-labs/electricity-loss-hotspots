@@ -236,7 +236,7 @@ async function overtureCounts(g) {
   const x0 = Math.floor((g.west - OV.W) / tw), x1 = Math.floor((g.east - OV.W) / tw), y0 = Math.floor((g.south - OV.S) / tw), y1 = Math.floor((g.north - OV.S) / tw);
   const jobs = []; let ok = 0;
   for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) jobs.push((async () => {
-    const res = await fetch(`/b/${tx}_${ty}.bin`);
+    const res = await fetch(`${window.ELH_CONFIG?.tileBase || "/b/"}${tx}_${ty}.bin`);
     if (res.status === 404) { ok++; return; }
     if (!res.ok) return;
     ok++;

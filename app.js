@@ -171,8 +171,9 @@ async function overpass(q, label) {
   let last = "";
   for (const ep of OVERPASS) {
     try {
-      const res = await fetch(ep, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q) });
-      if (res.ok) { const j = await res.json(); if (Array.isArray(j.elements)) return j.elements; }
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
+      const res = await fetch(ep, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q), signal: ctl.signal }).finally(() => clearTimeout(timer));
+      if (res.ok) { const j = await res.json(); if (Array.isArray(j.elements) && !j.remark) return j.elements; }
       last = `${res.status}`;
     } catch { last = "no answer"; }
     setProgress(`${label}: trying another OpenStreetMap server…`);

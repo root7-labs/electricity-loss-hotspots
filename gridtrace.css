@@ -116,3 +116,5 @@
   body.print-jobs .pd-table,body.print-jobs .pd-table *{color:#000!important}
   body.print-jobs .gt-status .pd-select,body.print-jobs .gt-status .pd-input{border:0;padding:0;background:none;appearance:none}
 }
+/* the shared button and note styles set display, so honour the hidden attribute explicitly */
+.gt-main [hidden],.gt-check[hidden],.ml-list[hidden]{display:none!important}

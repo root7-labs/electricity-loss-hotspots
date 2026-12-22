@@ -1048,9 +1048,9 @@ async function loadVisits() {
   afterVisitsChange();
 }
 function afterVisitsChange() {
-  renderVisits(); drawVisitsOnMap(); if (state.area) renderSide();
-  if (state.selectedId && $("#cell-card .ml-cardtop")) selectCell(state.selectedId, false);
-  renderActStatusOnly();
+  const steps = [renderActStatusOnly, renderVisits, drawVisitsOnMap, () => state.area && renderSide(),
+    () => state.selectedId && $("#cell-card .ml-cardtop") && selectCell(state.selectedId, false)];
+  for (const f of steps) { try { f(); } catch (e) { console.warn("refresh after visits", e); } }
 }
 function renderActStatusOnly() { $$("#job-table .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); }); }
 // Sample visits, made up from the top hotspots so the results can be seen before any crew goes out. Never saved.

@@ -246,3 +246,4 @@
 .gt-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:3000;padding:.8rem 1.1rem;border-radius:12px;background:#0F6B55;color:#fff;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100vw - 32px)}
 .gt-toast.on{opacity:1;transform:translate(-50%,0)}
 .gt-chk{color:#C4B5FD;font-weight:500}
+.gt-jobs .gt-vform .gt-hint,.gt-vform .gt-hint{color:rgba(6,8,11,.62)}

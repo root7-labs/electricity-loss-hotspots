@@ -520,12 +520,14 @@ function renderBillingBanner() {
 
 // ---------- billing file (read in the browser only) ----------
 function parseCSV(text) {
+  const first = text.split(/\r?\n/, 1)[0] || "", cnt = (c) => first.split(c).length - 1;
+  const d = [",", ";", "\t"].sort((a, b) => cnt(b) - cnt(a))[0];
   const rows = []; let row = [], f = "", q = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
     else if (ch === '"') q = true;
-    else if (ch === "," || ch === ";" || ch === "\t") { row.push(f); f = ""; }
+    else if (ch === d) { row.push(f); f = ""; }
     else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
     else f += ch;
   }
@@ -555,7 +557,9 @@ function monthKey(h) {
   m = s.match(/^m(?:onth)?_?(\d{1,2})$/); if (m && +m[1] >= 1 && +m[1] <= 12) return { sort: +m[1], label: `Month ${m[1]}` };
   return null;
 }
-const num = (v) => { if (v == null || v === "") return NaN; if (typeof v === "number") return v; return parseFloat(String(v).replace(/\s/g, "").replace(/(\d),(\d{1,6})$/, "$1.$2").replace(/,/g, "")); };
+// "1 234", "1,234" and "1234" are thousands; "-27,66881" and "12,5" use a decimal comma
+const num = (v) => { if (v == null || v === "") return NaN; if (typeof v === "number") return v; let t = String(v).replace(/[\s\u00a0]/g, "");
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, ""); else t = t.replace(/,(\d+)$/, ".$1").replace(/,/g, ""); return parseFloat(t); };
 
 async function readRows(file) {
   if (/\.(xlsx|xls|xlsm|ods)$/i.test(file.name)) {
@@ -564,10 +568,7 @@ async function readRows(file) {
     const ws = wb.Sheets[wb.SheetNames[0]];
     return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
   }
-  let text = await file.text();
-  const first = text.split(/\r?\n/, 1)[0] || "";
-  if ((first.match(/;/g) || []).length > (first.match(/,/g) || []).length) text = text.replace(/;/g, ","); // semicolon CSV from Excel
-  return parseCSV(text);
+  return parseCSV((await file.text()).replace(/^\uFEFF/, "")); // comma, semicolon or tab separated
 }
 function guessMap(head) {
   const map = {};

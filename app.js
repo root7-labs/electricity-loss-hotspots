@@ -228,7 +228,32 @@ async function tileUrl() {
 }
 const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 const lat2y = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+// Building counts for all of South Africa from Overture Maps (OpenStreetMap, Microsoft and Google outlines, ODbL),
+// pre-counted into 100 m squares and served as small files under /b/. Returns counts per block, or null if unreachable.
+const OV = { W: 16.3, S: -35.2, STEP: 0.001, T: 250 };
+async function overtureCounts(g) {
+  const tw = OV.T * OV.STEP, arr = new Float64Array(g.rows * g.cols);
+  const x0 = Math.floor((g.west - OV.W) / tw), x1 = Math.floor((g.east - OV.W) / tw), y0 = Math.floor((g.south - OV.S) / tw), y1 = Math.floor((g.north - OV.S) / tw);
+  const jobs = []; let ok = 0;
+  for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) jobs.push((async () => {
+    const res = await fetch(`/b/${tx}_${ty}.bin`);
+    if (res.status === 404) { ok++; return; }
+    if (!res.ok) return;
+    ok++;
+    const dv = new DataView(await res.arrayBuffer());
+    for (let o = 0; o + 4 <= dv.byteLength; o += 4) {
+      const lon = OV.W + (tx * OV.T + dv.getUint8(o) + 0.5) * OV.STEP, lat = OV.S + (ty * OV.T + dv.getUint8(o + 1) + 0.5) * OV.STEP;
+      const r = Math.floor((lat - g.south) / g.cell_lat), c = Math.floor((lon - g.west) / g.cell_lon);
+      if (r >= 0 && c >= 0 && r < g.rows && c < g.cols) arr[r * g.cols + c] += dv.getUint16(o + 2, true);
+    }
+  })().catch(() => {}));
+  await Promise.all(jobs);
+  return ok === jobs.length && jobs.length ? arr : null;
+}
+function useOverture(n, ov) { if (!ov) return null; let t = 0; for (let i = 0; i < n.length; i++) { n[i] = ov[i]; t += ov[i]; } return t; }
+
 async function analyseFromTiles(g) {
+  const ovP = overtureCounts(g);
   const z = 14, tpl = await tileUrl();
   const x0 = lon2x(g.west, z), x1 = lon2x(g.east, z), y0 = lat2y(g.north, z), y1 = lat2y(g.south, z);
   const jobs = [];
@@ -307,16 +332,18 @@ async function analyseFromTiles(g) {
     for (const [la, lo, name] of streetPts.get(c) || []) { const d = Math.hypot(la - h.lat, (lo - h.lon) * cos) * 111320; if (d < bd) { bd = d; best = name; } }
     return best && bd < 60 ? `${h.hn} ${best}` : null;
   };
+  const ov = await ovP, ovTotal = useOverture(n, ov); if (ovTotal != null) buildings = Math.round(ovTotal);
   const cells = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const i = r * cols + c; if (!n[i]) continue;
     const sm = streets.get(i);
     cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrFor(i) });
   }
-  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "OpenFreeMap vector tiles (OpenStreetMap data)", v: 3, cells };
+  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: ov ? "Overture Maps buildings; streets from OpenFreeMap tiles (OpenStreetMap)" : "OpenFreeMap vector tiles (OpenStreetMap data)", bsrc: ov ? "overture" : "osm", v: 4, cells };
 }
 
 async function analyseOverpass(g) {
+  const ovP = overtureCounts(g);
   const bb = `${g.south},${g.west},${g.north},${g.east}`, pad = 0.02;
   const bbWide = `${g.south - pad},${g.west - pad},${g.north + pad},${g.east + pad}`;
   setProgress("First visit to this area: counting buildings and reading street names from OpenStreetMap. This can take up to a minute.");
@@ -351,21 +378,22 @@ async function analyseOverpass(g) {
     }
   }
   const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of places) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
+  const ov = await ovP, ovTotal = useOverture(n, ov); if (ovTotal != null) buildings = Math.round(ovTotal);
   const cells = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const i = r * cols + c; if (!n[i]) continue;
     const sm = streets.get(i);
     cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrs.get(i)?.t ?? null });
   }
-  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "Overpass API (OpenStreetMap data)", v: 3, cells };
+  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: ov ? "Overture Maps buildings; streets from the Overpass API (OpenStreetMap)" : "Overpass API (OpenStreetMap data)", bsrc: ov ? "overture" : "osm", v: 4, cells };
 }
 async function getArea(lat, lon, r) {
   const g = areaGrid(lat, lon, r);
-  const local = store.get("gt_area_cache3", {});
+  const local = store.get("gt_area_cache4", {});
   if (local[g.key] && Date.now() - new Date(local[g.key].retrieved_at) < 30 * 864e5) return local[g.key];
   setProgress("Opening this area…");
   const { data: hit } = await sb.from("gt_areas").select("data,created_at").eq("key", g.key).maybeSingle();
-  let a = hit && hit.data?.v >= 3 && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
+  let a = hit && hit.data?.v >= 4 && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
   if (!a) {
     try {
       try { a = await analyseFromTiles(g); }
@@ -381,7 +409,7 @@ async function getArea(lat, lon, r) {
     }
   }
   const keys = Object.keys(local); if (keys.length >= 6) delete local[keys[0]];
-  local[a.key] = a; store.set("gt_area_cache3", local);
+  local[a.key] = a; store.set("gt_area_cache4", local);
   return a;
 }
 
@@ -481,7 +509,7 @@ function setHashForArea() {
 function renderSide() {
   const a = state.area;
   $("#area-title").textContent = state.areaName;
-  $("#area-sub").textContent = `An area ${a.radius_km * 2} km across${a.centre_place && a.centre_place !== state.areaName ? `, centred on ${a.centre_place}` : ""}. Buildings and streets read from OpenStreetMap on ${dDate(a.retrieved_at)}.`;
+  $("#area-sub").textContent = `An area ${a.radius_km * 2} km across${a.centre_place && a.centre_place !== state.areaName ? `, centred on ${a.centre_place}` : ""}. ${a.bsrc === "overture" ? "Buildings counted from Overture Maps (OpenStreetMap, Microsoft and Google), streets from OpenStreetMap" : "Buildings and streets read from OpenStreetMap"} on ${dDate(a.retrieved_at)}.`;
   const gapAll = state.cells.reduce((s, c) => s + c.gapK, 0);
   const randHot = state.hot.reduce((s, c) => s + c.gapR, 0);
   $("#area-kpis").innerHTML = tiles([
@@ -493,7 +521,7 @@ function renderSide() {
   const thin = a.buildings < 150 * a.radius_km * a.radius_km;
   const cov = $("#coverage-note");
   cov.hidden = !thin;
-  cov.innerHTML = thin ? `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>` : "";
+  cov.innerHTML = thin ? (a.bsrc === "overture" ? `<span><b>Few buildings here.</b> This looks like a farming, open or newly built area. Satellite outlines can miss very new or very small structures.</span>` : `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>`) : "";
   renderBillingBanner();
   $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 10).map((c, i) => `
     <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}</small></span><span class="gt-r">${fmtR(c.gapR)}</span></button></li>`).join("")
@@ -505,7 +533,7 @@ function renderBillingBanner() {
   if (!b) {
     el.hidden = true;
     $("#chip-billing").textContent = "This demo uses sample billing.";
-    $("#data-note-text").textContent = "The buildings, streets and place names are real, from OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.";
+    $("#data-note-text").textContent = "The buildings, streets and place names are real, from Overture Maps and OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.";
     $("#verdict-tag").textContent = "This area · sample billing";
   } else {
     el.hidden = false;
@@ -687,7 +715,7 @@ function refreshAfterChange() {
 // ---------- map ----------
 function hasWebGL() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
 const GIBS_LIGHTS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png";
-const ATTRIB = "Buildings and streets © OpenStreetMap contributors (ODbL) · Night lights: NASA Black Marble (GIBS)";
+const ATTRIB = "Buildings: Overture Maps Foundation, © OpenStreetMap contributors, Microsoft, Google (ODbL) · Streets © OpenStreetMap contributors · Night lights: NASA Black Marble (GIBS)";
 const STYLES = { dark: "https://tiles.openfreemap.org/styles/dark", streets: "https://tiles.openfreemap.org/styles/liberty" };
 const gapColor = ["interpolate", ["linear"], ["get", "gap"], 0, "#2c4a43", 12, "#3f6f5f", 25, "#f2b45a", 50, "#e8603c"];
 const square = (c) => [[[c.west, c.south], [c.east, c.south], [c.east, c.north], [c.west, c.north], [c.west, c.south]]];

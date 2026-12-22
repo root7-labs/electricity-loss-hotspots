@@ -80,7 +80,7 @@
     <p class="label"><a href="https://root7.co.za/products.html">In development</a><span aria-hidden="true">/</span>GridTrace<span class="mc-beta">DEMO</span></p>
     <h1 id="page-title">Find electricity that is used but not billed.</h1>
     <p class="lede">Search any town in South Africa. GridTrace counts the buildings in each block of streets, compares the electricity they should use with what is billed, and tells your meter crews which streets to visit first.</p>
-    <p class="mc-private" id="data-note"><i aria-hidden="true"></i><span><b id="chip-billing">This demo uses sample billing.</b> <span id="data-note-text">The buildings, streets and place names are real, from OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.</span></span></p>
+    <p class="mc-private" id="data-note"><i aria-hidden="true"></i><span><b id="chip-billing">This demo uses sample billing.</b> <span id="data-note-text">The buildings, streets and place names are real, from Overture Maps and OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.</span></span></p>
 
     <ol class="mc-steps gt-stepbar" id="steps" aria-label="Steps"></ol>
     <p class="mc-where" id="where" aria-live="polite"></p>
@@ -255,7 +255,7 @@
 
     <details class="mc-fold gt-fold gt-after"><summary><h3>How GridTrace works</h3><span>Three steps, in plain words</span></summary>
       <ol class="mc-next">
-        <li><b>It counts buildings.</b> GridTrace splits the area into blocks of about 280 m by 250 m and counts the buildings in each one from OpenStreetMap.</li>
+        <li><b>It counts buildings.</b> GridTrace splits the area into blocks of about 280 m by 250 m and counts the buildings in each one, from OpenStreetMap and from building outlines traced from satellite images.</li>
         <li><b>It works out what they should use.</b> Each block gets an expected use: buildings × typical use a month, a little less per building where homes are packed close together.</li>
         <li><b>It compares that with billing.</b> Where billing is at least 30% below the expected use, in a block with 12 or more buildings, the block is a hotspot. Hotspots are ranked by money at stake and named by their streets and suburb.</li>
       </ol>
@@ -263,7 +263,7 @@
     <details class="mc-fold gt-fold"><summary><h3>What GridTrace cannot tell you</h3><span>Read before you send a crew</span></summary>
       <ul class="mc-findings gt-limits">
         <li><b>Billing is sample data until you load your own.</b> It is made up so the tool can be shown, and says nothing about any real area. No open source of billing exists; it can only come from the municipality.</li>
-        <li><b>Some buildings are missing.</b> Towns are well mapped. Some rural and informal areas still miss buildings in OpenStreetMap, so hotspots there are undercounted. GridTrace says so when an area looks thin.</li>
+        <li><b>Some buildings may be missing or out of date.</b> Satellite-traced outlines fill most gaps in rural and informal areas, but new or very small structures can be missed, and a backyard room may count as its own building.</li>
         <li><b>A hotspot is a place to look, not proof.</b> Empty houses, solar panels or a wrong estimate of typical use can also explain a gap. A crew visit confirms it.</li>
         <li>Your inspection list and billing file stay in this browser. Nothing you add is sent to Root 7.</li>
       </ul>
@@ -271,7 +271,7 @@
     <details class="mc-fold gt-fold"><summary><h3>Where the data comes from</h3><span>Sources, dates and licences</span></summary>
       <ul class="mc-findings gt-limits">
         <li id="data-fresh"></li>
-        <li>Buildings, streets, house numbers and place names: © OpenStreetMap contributors (ODbL), read from OpenFreeMap map tiles, with the Overpass API as a backup.</li>
+        <li>Buildings: Overture Maps Foundation buildings (release 2026-12-16), which join OpenStreetMap with outlines that Microsoft and Google traced from satellite images. © OpenStreetMap contributors, Microsoft, Google. Licensed under the ODbL. GridTrace's building counts per 100 m square are shared under the same licence.</li><li>Streets, house numbers and place names: © OpenStreetMap contributors (ODbL), read from OpenFreeMap map tiles, with the Overpass API as a backup.</li>
         <li>Place search: GridTrace's own list of South African towns, suburbs and villages from OpenStreetMap. Street search: OpenStreetMap's public search, which can be busy.</li>
         <li>Night-time lights: NASA Black Marble (GIBS). Municipal figures: National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool.</li>
         <li>Eskom data is not used because its terms don't allow commercial reuse.</li>
@@ -316,6 +316,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=19"></script>
+<script type="module" src="/app.js?v=20"></script>
 </body>
 </html>

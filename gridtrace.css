@@ -144,3 +144,20 @@
 .gt-limits li b{color:var(--text);font-weight:500}
 #data-fresh:empty{display:none}
 @media (max-width:760px){.gt-two{grid-template-columns:1fr}.gt-search{grid-template-columns:1fr}}
+/* inspection list as easy-to-read job cards */
+.gt-jobs,.gt-jobs tbody{display:block;width:100%;min-width:0}
+.gt-jobs thead{display:none}
+.gt-jobs tr{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.4rem;padding:1rem 1.1rem;margin:0 0 .6rem;border:1px solid var(--line);border-radius:12px;background:var(--bg-2)}
+.gt-jobs td{display:block;padding:0!important;border:0!important;text-align:left!important;white-space:normal}
+.gt-jobs td:nth-child(1){flex:1 1 100%;font-size:1.06rem;font-weight:500;color:var(--text);line-height:1.35}
+.gt-jobs td:nth-child(1) small,.gt-jobs td:nth-child(1) span{display:block;font-weight:400;font-size:.9rem;color:var(--faint);margin-top:.2rem}
+.gt-jobs td:nth-child(2)::before{content:"Buildings ";color:var(--faint)}
+.gt-jobs td:nth-child(3)::before{content:"Not billed ";color:var(--faint)}
+.gt-jobs td:nth-child(4)::before{content:"At stake a year ";color:var(--faint)}
+.gt-jobs td:nth-child(2),.gt-jobs td:nth-child(3),.gt-jobs td:nth-child(4){flex:none;font-variant-numeric:tabular-nums}
+.gt-jobs td:nth-child(3) small,.gt-jobs td:nth-child(3) span{display:inline;margin-left:.25rem;color:var(--faint)}
+.gt-jobs td:nth-child(5){flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem}
+.gt-jobs td:nth-child(5) select{flex:0 0 12rem}
+.gt-jobs td:nth-child(5) input{flex:1 1 14rem}
+.gt-jobs td:nth-child(6){flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem}
+.gt-jobs tr td:empty{display:none}

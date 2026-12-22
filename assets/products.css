@@ -1,0 +1,160 @@
+/* Product preview pages (electricity balance, water balance, facility resilience and the rest).
+   Tokens, type, buttons, header and footer come from site.css; the answer card (.ml-card), the search box
+   (.ml-search) and the chart pieces (.cv-*) come from lookup.css. Everything here is prefixed pd-. */
+
+.pd-col{max-width:1080px}
+.pd-col>.lede{max-width:62ch}
+.pd-main h1{max-width:20ch}
+
+/* What kind of data this page shows. Always the first thing under the heading. */
+.pd-status{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 1.2rem;padding:0;list-style:none}
+.pd-chip{display:inline-flex;align-items:center;gap:.5rem;min-height:32px;padding:.25rem .75rem;border:1px solid var(--line-2);border-radius:999px;font-size:.86rem;font-weight:500;color:var(--dim);background:var(--bg-2)}
+.pd-chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:currentColor}
+.pd-chip.real{color:var(--root);border-color:rgba(142,216,194,.45)}
+.pd-chip.synth{color:#F2C66D;border-color:rgba(242,198,109,.5)}   /* amber: 11.6:1 on --bg */
+.pd-chip.local{color:var(--text)}
+.pd-chip.stage{color:var(--dim)}
+.pd-chip.stage::before{display:none}
+
+.pd-note{display:flex;gap:.7rem;align-items:flex-start;margin:0 0 1.8rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:12px;background:var(--bg-2);color:var(--dim);font-size:.98rem;line-height:1.5;max-width:76ch}
+.pd-note::before{content:"";flex:none;width:9px;height:9px;margin-top:.5em;border-radius:50%;background:var(--root)}
+.pd-note.synth::before{background:#F2C66D}
+.pd-note b{color:var(--text);font-weight:500}
+.pd-note a{color:var(--root)}
+
+/* Dark working panel: inputs, lists, anything that is not the answer. */
+.pd-panel{margin:0 0 1.4rem;border:1px solid var(--line);border-radius:16px;background:var(--bg-2);padding:clamp(1.1rem,3vw,1.7rem)}
+.pd-panel>h2,.pd-h{font-family:var(--sans);font-weight:500;font-size:1.2rem;letter-spacing:-.005em;line-height:1.3;margin:0 0 .5rem}
+.pd-panel>h2+p,.pd-sub{margin:0 0 1.1rem;color:var(--dim);max-width:70ch;font-size:1rem}
+.pd-section{margin-top:2.4rem}
+.pd-section>h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 .6rem}
+
+/* The answer card is lookup.css's warm-white .ml-card. These are the extras inside it. */
+.ml-card.pd-card{padding-bottom:clamp(1.1rem,3vw,1.6rem);margin:0 0 1.4rem}
+.ml-card.pd-card h3{font-family:var(--sans);font-weight:500;font-size:1.05rem;line-height:1.35;margin:1.2rem 0 .5rem;color:var(--bg)}
+.ml-card.pd-card p{color:rgba(6,8,11,.78)}
+.ml-card.pd-card a{color:#0B5C4B}
+
+/* Controls */
+.pd-controls{display:flex;flex-wrap:wrap;gap:.8rem 1rem;align-items:flex-end;margin:0 0 1.2rem}
+.pd-field{display:grid;gap:.35rem;min-width:0}
+.pd-field>span,.pd-field>label{font-size:.9rem;font-weight:500;color:var(--dim)}
+.pd-input,.pd-select,.pd-text{min-height:48px;padding:.6rem .8rem;border:1px solid var(--line-2);border-radius:10px;background:rgba(233,236,239,.05);color:var(--text);font:inherit;font-size:1rem;max-width:100%}
+.pd-select{padding-right:2rem;color-scheme:dark}
+.pd-text{min-height:96px;width:100%;resize:vertical;line-height:1.5}
+.pd-input:focus-visible,.pd-select:focus-visible,.pd-text:focus-visible{outline:2px solid var(--root);outline-offset:1px;border-color:var(--root)}
+.pd-input::placeholder,.pd-text::placeholder{color:var(--faint)}
+.pd-check{display:flex;gap:.7rem;align-items:center;min-height:44px;color:var(--dim);cursor:pointer;line-height:1.35}
+.pd-check input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--root);color-scheme:dark}
+.pd-btns{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.pd-btn{min-height:44px;padding:.5rem 1rem;border:1px solid var(--line-2);border-radius:8px;background:none;color:var(--text);font:inherit;font-size:.95rem;font-weight:500;cursor:pointer}
+.pd-btn:hover{border-color:var(--text)}
+.pd-btn.on,.pd-btn[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.pd-btn.quiet{border-color:transparent;color:var(--root);padding-left:0;padding-right:0;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
+.pd-drop{display:grid;place-items:center;gap:.4rem;min-height:132px;padding:1.2rem;border:1.5px dashed var(--line-2);border-radius:12px;color:var(--dim);text-align:center;cursor:pointer}
+.pd-drop:hover,.pd-drop.over{border-color:var(--root);color:var(--text)}
+.pd-drop b{color:var(--text);font-weight:500}
+.pd-msg{min-height:1.4em;margin:.7rem 0 0;font-size:.95rem;color:var(--root)}
+.pd-msg.bad{color:var(--error)}
+
+/* Tables. Wide ones scroll inside their own box, never the page. */
+.pd-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px}
+.ml-card .pd-scroll{border-color:rgba(6,8,11,.14)}
+.pd-table{width:100%;border-collapse:collapse;font-size:.96rem;font-variant-numeric:tabular-nums}
+.pd-table th,.pd-table td{padding:.6rem .8rem;border-bottom:1px solid var(--line);text-align:right;vertical-align:top;line-height:1.35}
+.pd-table th:first-child,.pd-table td:first-child,.pd-table .l{text-align:left}
+.pd-table thead th{font-size:.82rem;font-weight:500;letter-spacing:.02em;color:var(--dim);background:rgba(233,236,239,.04);white-space:nowrap}
+.pd-table tbody tr:last-child td{border-bottom:0}
+.pd-table tfoot td{font-weight:500;border-top:1px solid var(--line-2);border-bottom:0}
+.pd-table small{display:block;color:var(--faint);font-size:.86rem;font-weight:400}
+.ml-card .pd-table th,.ml-card .pd-table td{border-bottom-color:rgba(6,8,11,.12)}
+.ml-card .pd-table thead th{color:rgba(6,8,11,.66);background:rgba(6,8,11,.05)}
+.ml-card .pd-table small{color:rgba(6,8,11,.6)}
+.ml-card .pd-table tfoot td{border-top-color:rgba(6,8,11,.3)}
+.pd-table button.pd-rowbtn{all:unset;cursor:pointer;color:inherit;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.pd-table button.pd-rowbtn:focus-visible{outline:2px solid var(--root);outline-offset:3px;border-radius:4px}
+
+/* Small marks: a status, a confidence grade, a flag. Colour is never the only signal: each carries a word. */
+.pd-tag{display:inline-flex;align-items:center;gap:.4rem;padding:.12rem .55rem;border-radius:6px;font-size:.82rem;font-weight:500;white-space:nowrap;border:1px solid var(--line-2);color:var(--dim)}
+.pd-tag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.pd-tag.good{color:var(--root);border-color:rgba(142,216,194,.45)}
+.pd-tag.warn{color:#F2C66D;border-color:rgba(242,198,109,.5)}
+.pd-tag.bad{color:var(--error);border-color:rgba(255,156,133,.5)}
+.ml-card .pd-tag{color:rgba(6,8,11,.7);border-color:rgba(6,8,11,.25)}
+.ml-card .pd-tag.good{color:#0B5C4B;border-color:rgba(11,92,75,.45)}
+.ml-card .pd-tag.warn{color:#7A4E00;border-color:rgba(122,78,0,.45)}
+.ml-card .pd-tag.bad{color:#A3271A;border-color:rgba(163,39,26,.45)}
+/* Confidence grades, strongest first: measured, calculated, estimated, assumed. */
+.pd-grade{display:inline-block;min-width:5.6rem;padding:.1rem .5rem;border-radius:6px;font-size:.8rem;font-weight:500;text-align:center;border:1px solid currentColor}
+.pd-grade.measured{color:#0B5C4B;background:rgba(11,92,75,.1)}
+.pd-grade.calculated{color:#1F4E8C;background:rgba(31,78,140,.08)}
+.pd-grade.estimated{color:#7A4E00;background:rgba(122,78,0,.08)}
+.pd-grade.assumed{color:#A3271A;background:rgba(163,39,26,.07);border-style:dashed}
+
+/* Tiles of headline numbers on the dark page (inside a card, use R7C.kpis). */
+.pd-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.9rem;margin:0 0 1.4rem;padding:0;list-style:none}
+.pd-tiles li{border:1px solid var(--line);border-radius:12px;background:var(--bg-2);padding:.9rem 1rem}
+.pd-tiles b{display:block;font-size:clamp(1.5rem,3.4vw,2rem);font-weight:500;letter-spacing:-.012em;line-height:1.15}
+.pd-tiles span{display:block;color:var(--dim);font-size:.92rem;line-height:1.35;margin-top:.2rem}
+
+/* Sources and small print */
+.pd-src{margin:1.1rem 0 0;font-size:.9rem;line-height:1.5;color:var(--faint);max-width:76ch}
+.pd-src a{color:var(--dim)}
+.ml-card .pd-src{color:rgba(6,8,11,.6)}
+.pd-limits{margin:2.4rem 0 0;border-top:1px solid var(--line);padding-top:1.4rem;color:var(--dim);font-size:.98rem;max-width:76ch}
+.pd-limits h2{font-family:var(--sans);font-size:.8rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--root);margin:0 0 .7rem}
+.pd-limits ul{margin:0;padding-left:1.2rem}
+.pd-limits li{margin:.35rem 0}
+.pd-more{display:flex;flex-wrap:wrap;gap:.6rem 1.4rem;margin:1.8rem 0 0}
+.pd-more a{color:var(--root);font-weight:500;text-underline-offset:5px;text-decoration-thickness:1px}
+
+/* Hub page: one card per product */
+.pd-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr));gap:1rem;margin:0;padding:0;list-style:none}
+.pd-prod{display:flex;flex-direction:column;gap:.6rem;height:100%;border:1px solid var(--line);border-radius:16px;background:var(--bg-2);padding:1.2rem 1.25rem 1.3rem;text-decoration:none;transition:border-color .25s ease}
+a.pd-prod:hover{border-color:var(--root)}
+.pd-list>li{display:flex}
+.pd-list>li>.pd-prod{flex:1}
+.pd-prod h3{font-family:var(--sans);font-weight:500;font-size:1.15rem;line-height:1.3;margin:0}
+.pd-prod p{margin:0;color:var(--dim);font-size:.98rem;line-height:1.5}
+.pd-prod .pd-status{margin:auto 0 0;padding-top:.5rem}
+.pd-prod .pd-area{font-size:.8rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+
+@media (max-width:560px){
+  .pd-controls{align-items:stretch}
+  .pd-field,.pd-input,.pd-select{width:100%}
+}
+@media print{
+  .stage-bg,.site-header,.mobile-nav,.site-footer,.wa-fab,.wa-menu,.pd-noprint{display:none!important}
+  body{background:#fff;color:#000}
+  .pd-main{padding-top:0}
+  .pd-panel,.pd-note,.pd-tiles li{background:#fff;border-color:#bbb;color:#000}
+  .pd-chip,.pd-tag{color:#000;border-color:#888}
+}
+
+/* GovBidHub Pro on the product pages (assets/pro.js) */
+.pd-chip.pro{color:var(--text);border-color:rgba(142,216,194,.45)}
+.pro-lock{margin:1rem 0 0;padding:1rem 1.1rem;border:1.5px solid var(--root);border-radius:14px;background:transparent;color:inherit}
+.pro-what{margin:0 0 .8rem;font-size:1rem;line-height:1.5;color:inherit}
+.pro-tag{display:inline-block;margin-right:.55rem;padding:.1rem .5rem;border-radius:6px;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--root);color:var(--bg);vertical-align:.12em}
+.pro-acts,.pro-row{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem}
+.pro-link{min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.pro-price,.pro-small{margin:.7rem 0 0;font-size:.86rem;color:var(--dim)}
+.pro-form{margin:.9rem 0 0;display:grid;gap:.7rem}
+.pro-form[hidden]{display:none}
+.pro-form label{display:grid;gap:.35rem;font-size:.9rem;color:var(--dim)}
+.pro-form input{min-height:44px;padding:.5rem .75rem;border:1px solid var(--line-2);border-radius:10px;background:transparent;color:inherit;font:inherit;max-width:26rem}
+.pro-form .btn small{margin-left:.4rem;font-weight:400;opacity:.8}
+.pro-msg{margin:0;color:#F2A6A6}
+.pro-paid{margin:0 0 1.2rem;padding:1rem 1.1rem;border:1px solid rgba(142,216,194,.45);border-radius:14px;background:var(--bg-2)}
+.pro-paid h2{margin:0 0 .4rem;font-size:1.15rem}
+.pro-paid code{font-size:1.05rem;user-select:all}
+.pd-about{margin-top:2rem}
+.pd-about>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+/* inside a light card (.ml-card), the panel follows the card's colours */
+.ml-card .pro-lock{border-color:#0E6B57}
+.ml-card .pro-tag{background:#0E6B57;color:#fff}
+.ml-card .pro-lock .btn-primary{background:var(--bg);color:var(--text)}
+.ml-card .pro-lock .btn-ghost{color:var(--bg);border-color:rgba(6,8,11,.35)}
+.ml-card .pro-price,.ml-card .pro-small,.ml-card .pro-form label{color:var(--cv-mute)}
+.ml-card .pro-form input{border-color:rgba(6,8,11,.3)}
+.ml-card .pro-msg{color:#A4262C}

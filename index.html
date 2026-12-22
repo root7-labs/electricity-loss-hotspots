@@ -1,191 +1,280 @@
 <!doctype html>
 <html lang="en-ZA">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GridTrace: electricity loss hotspots | Root 7</title>
-  <meta name="description" content="Find where in a town electricity is used but not billed. A Root 7 demo for municipal electricity and revenue teams.">
-  <meta name="robots" content="noindex">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="icon" href="brand/root7-rings-reverse.svg" type="image/svg+xml">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=Prata&display=swap" rel="stylesheet">
-  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet">
-  <link href="app.css" rel="stylesheet">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#06080B">
+<script>document.documentElement.className+=' js no-webgl'</script>
+<title>GridTrace: find electricity that is used but not billed | Root 7</title>
+<meta name="description" content="Search any town in South Africa, see where electricity is likely used but not billed, and send meter crews to the right streets. Built by Root 7 for municipal electricity and revenue teams.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=Prata&display=swap">
+<link rel="stylesheet" href="/assets/site.css?v=4">
+<link rel="stylesheet" href="/assets/brand-type.css">
+<link rel="stylesheet" href="/assets/lookup.css?v=21">
+<link rel="stylesheet" href="/assets/products.css?v=2">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/gridtrace.css?v=1">
+<script src="/assets/site.js" defer></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="https://root7.co.za/" aria-label="Root 7 home">
-      <img src="brand/root7-lockup-rings-reverse.svg" alt="Root 7" width="113" height="42">
-    </a>
-    <div class="product">
-      <span class="product-name">GridTrace</span>
-      <span class="pill pill-demo">Demo</span>
-    </div>
-    <nav class="tabs" role="tablist" aria-label="Steps">
-      <button role="tab" data-tab="screen" aria-selected="true"><span class="step">1</span>Screen</button>
-      <button role="tab" data-tab="locate" aria-selected="false"><span class="step">2</span>Locate</button>
-      <button role="tab" data-tab="act" aria-selected="false"><span class="step">3</span>Act</button>
-      <button role="tab" data-tab="data" aria-selected="false">Data and method</button>
+<a class="skip" href="#main">Skip to content</a>
+<!-- @stage -->
+<div class="stage-bg" aria-hidden="true"><div class="grade grade-warm"></div><div class="grade grade-deep"></div><div class="atmos"></div><div class="grain"></div></div>
+<!-- /@stage -->
+<!-- @sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="logo" viewBox="12.2 24.2 1790.4 588.5"><path fill="currentColor" fill-rule="evenodd" d="M 62.37 531.18 C 60.52 532.66 58.42 533.91 56.23 534.86 C 54.03 535.82 51.61 536.51 49.20 536.92 C 46.80 537.33 44.22 537.47 41.77 537.33 C 39.32 537.18 36.82 536.76 34.51 536.06 C 32.21 535.37 29.97 534.38 27.96 533.14 C 25.95 531.90 24.10 530.37 22.48 528.62 C 20.86 526.86 19.45 524.83 18.25 522.61 C 17.06 520.39 16.20 518.66 15.30 515.31 C 14.39 511.95 13.34 525.28 12.83 502.48 C 12.32 479.67 11.68 404.89 12.22 378.48 C 12.77 352.07 14.36 353.72 16.10 344.03 C 17.84 334.34 19.87 328.01 22.66 320.34 C 25.45 312.66 28.90 305.14 32.85 297.98 C 36.79 290.83 40.79 284.48 46.35 277.39 C 51.90 270.30 59.03 262.17 66.18 255.42 C 73.33 248.68 81.13 242.46 89.25 236.93 C 97.38 231.39 105.27 226.74 114.94 222.22 C 124.60 217.70 137.04 212.96 147.25 209.79 C 157.46 206.63 167.47 204.60 176.18 203.24 C 184.88 201.87 193.65 201.67 199.47 201.59 C 205.29 201.50 207.84 202.10 211.08 202.73 C 214.31 203.35 217.41 204.00 218.88 205.33 C 220.34 206.66 220.82 209.37 219.86 210.71 C 218.89 212.06 219.75 211.93 213.07 213.41 C 206.39 214.88 188.42 217.60 179.79 219.56 C 171.17 221.53 167.30 222.85 161.33 225.22 C 155.35 227.60 149.46 230.49 143.93 233.81 C 138.40 237.14 133.08 240.98 128.15 245.16 C 123.23 249.35 118.59 254.00 114.36 258.92 C 110.14 263.84 106.59 268.41 102.79 274.67 C 98.98 280.93 94.71 288.94 91.53 296.47 C 88.35 304.00 85.97 310.26 83.70 319.85 C 81.43 329.44 79.22 325.06 77.92 354.00 C 76.61 382.94 76.60 467.23 75.87 493.48 C 75.14 519.74 74.35 507.23 73.55 511.54 C 72.74 515.84 72.09 516.93 71.05 519.34 C 70.02 521.74 68.80 523.98 67.35 525.95 C 65.90 527.93 64.23 529.69 62.37 531.18 Z M 398.83 540.88 C 389.10 541.34 375.93 541.55 364.63 540.48 C 353.33 539.42 341.20 537.10 331.03 534.48 C 320.86 531.86 312.39 528.71 303.61 524.75 C 294.82 520.79 285.68 515.53 278.33 510.71 C 270.98 505.89 265.37 501.22 259.51 495.80 C 253.66 490.39 248.56 485.17 243.20 478.22 C 237.85 471.28 231.92 462.57 227.37 454.12 C 222.82 445.67 218.97 436.66 215.89 427.52 C 212.81 418.38 210.47 408.83 208.90 399.29 C 207.33 389.75 206.50 379.95 206.48 370.29 C 206.45 360.63 207.19 350.84 208.73 341.32 C 210.27 331.80 212.60 322.28 215.71 313.19 C 218.82 304.10 223.24 294.51 227.37 286.76 C 231.50 279.00 235.65 272.98 240.50 266.66 C 245.36 260.35 250.75 254.34 256.51 248.85 C 262.27 243.35 267.80 238.61 275.06 233.69 C 282.33 228.78 291.38 223.42 300.09 219.36 C 308.80 215.31 317.21 212.08 327.33 209.36 C 337.45 206.65 349.53 204.24 360.80 203.09 C 372.08 201.94 383.65 201.73 394.96 202.47 C 406.27 203.20 418.44 205.17 428.68 207.48 C 438.92 209.80 447.46 212.69 456.38 216.35 C 465.30 220.01 474.04 224.40 482.20 229.45 C 490.36 234.50 498.20 240.30 505.36 246.66 C 512.52 253.01 519.22 260.09 525.15 267.59 C 531.08 275.09 536.43 283.24 540.96 291.68 C 545.49 300.11 549.32 309.09 552.33 318.20 C 555.33 327.31 557.58 336.83 558.99 346.34 C 560.41 355.85 561.02 365.62 560.82 375.23 C 560.62 384.84 559.60 394.58 557.81 404.01 C 556.02 413.44 553.40 422.84 550.06 431.81 C 546.73 440.79 542.60 449.60 537.81 457.86 C 533.03 466.11 527.47 474.07 521.34 481.36 C 515.20 488.65 508.34 495.49 501.02 501.59 C 493.69 507.68 485.69 513.20 477.37 517.93 C 469.05 522.67 460.15 526.71 451.10 530.01 C 442.04 533.30 431.73 535.90 423.02 537.72 C 414.31 539.53 408.56 540.42 398.83 540.88 Z M 389.85 527.26 C 392.77 526.96 398.63 526.48 402.94 525.58 C 407.24 524.68 410.88 523.81 415.67 521.87 C 420.46 519.93 426.60 517.09 431.68 513.94 C 436.76 510.79 441.63 507.06 446.15 502.99 C 450.66 498.92 454.50 495.02 458.76 489.50 C 463.01 483.98 467.63 477.54 471.66 469.87 C 475.69 462.19 479.77 453.38 482.94 443.47 C 486.10 433.55 488.96 422.41 490.66 410.38 C 492.35 398.35 493.33 384.31 493.09 371.29 C 492.85 358.27 491.31 344.26 489.22 332.26 C 487.13 320.26 483.96 309.17 480.55 299.29 C 477.15 289.42 472.93 280.64 468.79 272.99 C 464.64 265.35 459.98 258.92 455.68 253.41 C 451.38 247.90 447.52 244.01 442.99 239.94 C 438.46 235.86 433.58 232.12 428.49 228.95 C 423.40 225.78 417.25 222.90 412.45 220.92 C 407.65 218.94 404.00 218.03 399.68 217.08 C 395.36 216.13 391.68 215.43 386.53 215.23 C 381.39 215.03 374.68 215.10 368.82 215.87 C 362.96 216.64 357.04 218.05 351.38 219.86 C 345.71 221.66 340.69 223.64 334.82 226.69 C 328.96 229.75 321.89 234.04 316.18 238.21 C 310.48 242.38 304.80 247.52 300.59 251.71 C 296.37 255.91 293.69 259.38 290.88 263.40 C 288.07 267.42 285.74 271.53 283.73 275.83 C 281.72 280.13 280.29 283.23 278.81 289.22 C 277.34 295.21 275.63 298.21 274.87 311.76 C 274.11 325.30 273.24 352.62 274.26 370.49 C 275.28 388.35 278.15 405.44 280.99 418.94 C 283.82 432.43 287.36 441.77 291.25 451.46 C 295.15 461.14 299.81 469.68 304.37 477.06 C 308.92 484.44 313.95 490.53 318.56 495.72 C 323.17 500.91 327.26 504.49 332.04 508.18 C 336.82 511.87 342.64 515.39 347.22 517.87 C 351.80 520.35 355.32 521.64 359.51 523.03 C 363.69 524.43 368.01 525.51 372.34 526.22 C 376.66 526.94 382.54 527.18 385.46 527.35 C 388.38 527.52 386.94 527.55 389.85 527.26 Z M 826.12 540.79 C 816.39 541.25 803.22 541.46 791.92 540.40 C 780.62 539.33 768.49 537.02 758.32 534.39 C 748.15 531.77 739.69 528.63 730.90 524.66 C 722.12 520.70 712.97 515.45 705.62 510.62 C 698.27 505.80 692.66 501.13 686.81 495.72 C 680.95 490.31 675.85 485.09 670.50 478.14 C 665.14 471.19 659.22 462.49 654.67 454.04 C 650.11 445.59 646.26 436.57 643.19 427.43 C 640.11 418.29 637.76 408.74 636.19 399.20 C 634.62 389.67 633.80 379.86 633.77 370.20 C 633.74 360.54 634.48 350.75 636.02 341.24 C 637.56 331.72 639.90 322.20 643.00 313.11 C 646.11 304.01 650.53 294.43 654.66 286.67 C 658.79 278.92 662.94 272.90 667.80 266.58 C 672.65 260.26 678.05 254.26 683.81 248.76 C 689.57 243.27 695.10 238.52 702.36 233.61 C 709.62 228.70 718.67 223.34 727.38 219.28 C 736.09 215.23 744.50 211.99 754.62 209.28 C 764.74 206.57 776.83 204.15 788.10 203.00 C 799.37 201.85 810.94 201.65 822.25 202.38 C 833.56 203.11 845.73 205.08 855.97 207.40 C 866.21 209.71 874.76 212.60 883.68 216.26 C 892.60 219.93 901.33 224.32 909.49 229.37 C 917.65 234.42 925.49 240.22 932.65 246.57 C 939.81 252.93 946.51 260.00 952.44 267.51 C 958.38 275.01 963.72 283.16 968.25 291.60 C 972.78 300.03 976.61 309.00 979.62 318.11 C 982.63 327.23 984.87 336.75 986.29 346.26 C 987.70 355.76 988.31 365.54 988.11 375.15 C 987.91 384.76 986.90 394.49 985.11 403.92 C 983.31 413.35 980.69 422.75 977.36 431.73 C 974.03 440.70 969.90 449.51 965.11 457.77 C 960.32 466.03 954.76 473.98 948.63 481.27 C 942.50 488.56 935.64 495.41 928.31 501.50 C 920.98 507.60 912.99 513.11 904.67 517.85 C 896.35 522.59 887.45 526.62 878.39 529.92 C 869.33 533.22 859.03 535.82 850.31 537.63 C 841.60 539.44 835.86 540.33 826.12 540.79 Z M 817.15 527.17 C 820.06 526.88 825.93 526.40 830.23 525.50 C 834.53 524.60 838.17 523.72 842.96 521.78 C 847.75 519.84 853.89 517.00 858.97 513.86 C 864.05 510.71 868.93 506.98 873.44 502.90 C 877.95 498.83 881.80 494.94 886.05 489.42 C 890.30 483.90 894.93 477.45 898.96 469.78 C 902.99 462.11 907.07 453.30 910.23 443.38 C 913.40 433.47 916.26 422.33 917.95 410.30 C 919.64 398.26 920.62 384.22 920.38 371.20 C 920.14 358.18 918.60 344.17 916.52 332.17 C 914.43 320.18 911.25 309.09 907.84 299.21 C 904.44 289.33 900.23 280.56 896.08 272.91 C 891.94 265.26 887.27 258.84 882.97 253.33 C 878.67 247.82 874.82 243.93 870.29 239.85 C 865.75 235.77 860.87 232.03 855.78 228.86 C 850.69 225.70 844.54 222.82 839.74 220.84 C 834.94 218.86 831.29 217.95 826.97 217.00 C 822.65 216.05 818.97 215.35 813.83 215.14 C 808.68 214.94 801.97 215.02 796.11 215.79 C 790.25 216.56 784.34 217.97 778.67 219.77 C 773.01 221.58 767.98 223.55 762.12 226.61 C 756.25 229.67 749.19 233.95 743.48 238.12 C 737.77 242.29 732.10 247.43 727.88 251.63 C 723.66 255.83 720.99 259.30 718.18 263.32 C 715.37 267.33 713.04 271.44 711.02 275.74 C 709.01 280.05 707.58 283.15 706.11 289.14 C 704.63 295.12 702.92 298.13 702.16 311.67 C 701.40 325.22 700.53 352.54 701.55 370.40 C 702.57 388.27 705.45 405.36 708.28 418.85 C 711.11 432.35 714.65 441.69 718.55 451.37 C 722.44 461.06 727.11 469.60 731.66 476.97 C 736.21 484.35 741.24 490.45 745.85 495.64 C 750.47 500.82 754.56 504.41 759.34 508.10 C 764.11 511.79 769.94 515.31 774.51 517.79 C 779.09 520.26 782.62 521.56 786.80 522.95 C 790.99 524.34 795.31 525.42 799.63 526.14 C 803.96 526.86 809.84 527.09 812.76 527.26 C 815.68 527.44 814.24 527.47 817.15 527.17 Z M 1210.03 548.67 C 1203.62 548.74 1198.35 548.40 1192.56 547.78 C 1186.77 547.17 1180.41 546.09 1175.29 544.99 C 1170.18 543.88 1166.24 542.72 1161.87 541.15 C 1157.50 539.58 1153.70 538.01 1149.08 535.58 C 1144.46 533.15 1138.44 529.51 1134.13 526.55 C 1129.82 523.60 1126.25 520.55 1123.21 517.86 C 1120.16 515.16 1118.16 513.02 1115.87 510.40 C 1113.57 507.79 1111.41 505.03 1109.44 502.17 C 1107.47 499.31 1105.66 496.31 1104.04 493.23 C 1102.42 490.16 1101.13 487.53 1099.72 483.73 C 1098.31 479.92 1096.77 475.50 1095.56 470.41 C 1094.36 465.33 1093.14 464.84 1092.49 453.21 C 1091.85 441.59 1091.87 454.44 1091.71 400.67 C 1091.55 346.89 1091.47 176.70 1091.51 130.55 C 1091.55 84.40 1091.66 125.93 1091.98 123.75 C 1092.29 121.56 1092.68 119.42 1093.40 117.46 C 1094.12 115.51 1095.07 113.66 1096.30 112.02 C 1097.53 110.38 1099.09 108.95 1100.76 107.61 C 1102.44 106.27 1100.17 107.07 1106.36 103.99 C 1112.54 100.92 1131.60 91.95 1137.85 89.16 C 1144.11 86.37 1142.00 87.63 1143.87 87.27 C 1145.73 86.92 1147.53 86.71 1149.03 87.04 C 1150.53 87.38 1151.85 88.13 1152.85 89.26 C 1153.85 90.39 1154.50 92.03 1155.03 93.81 C 1155.56 95.59 1155.77 86.09 1156.02 99.95 C 1156.26 113.81 1156.32 163.02 1156.50 176.97 C 1156.67 190.92 1156.71 181.57 1157.08 183.66 C 1157.46 185.75 1157.92 187.78 1158.74 189.49 C 1159.57 191.20 1160.65 192.73 1162.04 193.91 C 1163.42 195.09 1165.17 195.92 1167.05 196.57 C 1168.92 197.22 1159.40 197.50 1173.27 197.80 C 1187.14 198.10 1236.32 198.19 1250.27 198.37 C 1264.21 198.56 1254.90 198.56 1256.94 198.90 C 1258.99 199.24 1261.03 199.71 1262.53 200.40 C 1264.03 201.08 1265.50 201.79 1265.93 203.00 C 1266.37 204.22 1265.97 206.54 1265.14 207.70 C 1264.30 208.85 1262.62 209.38 1260.91 209.95 C 1259.20 210.51 1268.70 210.78 1254.87 211.08 C 1241.03 211.37 1191.85 211.49 1177.91 211.69 C 1163.97 211.89 1173.31 211.91 1171.23 212.29 C 1169.15 212.66 1167.11 213.11 1165.41 213.93 C 1163.70 214.75 1162.18 215.84 1161.01 217.22 C 1159.83 218.60 1159.01 220.35 1158.36 222.22 C 1157.72 224.09 1157.47 194.10 1157.14 228.44 C 1156.82 262.78 1156.32 390.28 1156.40 428.25 C 1156.48 466.21 1157.05 449.28 1157.62 456.24 C 1158.20 463.21 1158.84 465.50 1159.84 470.04 C 1160.84 474.58 1162.10 479.10 1163.63 483.48 C 1165.16 487.86 1167.23 492.70 1169.04 496.32 C 1170.84 499.94 1172.43 502.39 1174.45 505.19 C 1176.48 507.99 1178.76 510.64 1181.18 513.10 C 1183.61 515.57 1186.27 517.86 1189.03 519.96 C 1191.79 522.05 1194.72 523.99 1197.74 525.68 C 1200.76 527.37 1203.93 528.86 1207.16 530.10 C 1210.39 531.33 1213.75 532.32 1217.13 533.08 C 1220.51 533.85 1223.98 534.37 1227.44 534.67 C 1230.89 534.97 1233.27 535.19 1237.87 534.87 C 1242.47 534.54 1251.16 533.16 1255.03 532.71 C 1258.91 532.27 1259.37 532.19 1261.11 532.22 C 1262.86 532.25 1264.56 532.18 1265.50 532.89 C 1266.44 533.59 1267.04 535.36 1266.73 536.46 C 1266.41 537.55 1265.01 538.51 1263.59 539.46 C 1262.18 540.40 1260.22 541.36 1258.24 542.13 C 1256.26 542.90 1256.27 543.23 1251.73 544.10 C 1247.19 544.97 1237.95 546.61 1231.00 547.37 C 1224.05 548.14 1216.44 548.60 1210.03 548.67 Z M 1516.73 611.34 C 1515.34 611.80 1512.86 612.57 1511.06 612.68 C 1509.25 612.78 1507.33 612.55 1505.88 611.98 C 1504.44 611.42 1503.13 610.47 1502.38 609.29 C 1501.63 608.10 1501.34 606.51 1501.37 604.86 C 1501.41 603.21 1500.91 603.39 1502.59 599.39 C 1504.28 595.39 1499.48 604.03 1511.49 580.85 C 1523.51 557.68 1552.53 503.21 1574.69 460.35 C 1596.85 417.48 1619.32 372.80 1644.45 323.65 C 1669.59 274.51 1705.69 204.26 1725.51 165.47 C 1745.32 126.67 1756.63 104.30 1763.34 90.89 C 1770.05 77.49 1765.22 86.86 1765.76 85.02 C 1766.29 83.18 1766.70 81.38 1766.55 79.85 C 1766.40 78.33 1765.84 76.94 1764.85 75.87 C 1763.87 74.80 1762.34 74.05 1760.65 73.44 C 1758.96 72.84 1785.44 72.58 1754.69 72.25 C 1723.93 71.92 1616.93 71.62 1576.11 71.46 C 1535.29 71.30 1521.81 71.55 1509.75 71.30 C 1497.68 71.04 1505.50 70.63 1503.71 69.92 C 1501.93 69.20 1500.29 68.26 1499.03 67.00 C 1497.76 65.73 1496.82 64.10 1496.12 62.33 C 1495.42 60.55 1495.08 59.03 1494.81 56.33 C 1494.54 53.62 1494.45 48.93 1494.49 46.10 C 1494.53 43.27 1494.71 41.48 1495.05 39.36 C 1495.40 37.24 1495.80 35.16 1496.57 33.40 C 1497.33 31.64 1498.34 30.04 1499.66 28.79 C 1500.98 27.55 1502.65 26.64 1504.47 25.95 C 1506.28 25.25 1481.54 24.92 1510.55 24.62 C 1539.57 24.33 1632.49 24.14 1678.58 24.17 C 1724.68 24.20 1767.98 24.55 1787.13 24.81 C 1806.27 25.07 1791.55 25.21 1793.46 25.74 C 1795.37 26.26 1797.20 26.94 1798.58 27.97 C 1799.96 29.01 1801.06 30.39 1801.74 31.95 C 1802.41 33.52 1802.67 35.42 1802.65 37.35 C 1802.64 39.28 1802.43 40.92 1801.65 43.54 C 1800.86 46.17 1801.51 44.56 1797.95 53.11 C 1794.39 61.66 1789.74 74.24 1780.30 94.83 C 1770.85 115.41 1759.66 139.04 1741.26 176.62 C 1722.86 214.19 1692.76 274.52 1669.89 320.27 C 1647.03 366.01 1624.85 410.11 1604.06 451.09 C 1583.27 492.06 1557.86 541.24 1545.18 566.12 C 1532.49 591.00 1531.44 593.77 1527.93 600.37 C 1524.41 606.98 1525.50 604.15 1524.08 605.74 C 1522.67 607.32 1520.64 608.95 1519.41 609.88 C 1518.19 610.82 1518.13 610.87 1516.73 611.34 Z"/></symbol>
+  <symbol id="ar" viewBox="0 0 22 12"><path d="M0 6h20M15 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-hub" viewBox="0 0 24 24"><path d="M3.5 9.5L12 4l8.5 5.5M5.2 10.2v7.6M9.7 10.2v7.6M14.3 10.2v7.6M18.8 10.2v7.6M3.5 20.3h17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-fund" viewBox="0 0 24 24"><path d="M12 20.3V10.6M12 10.6c0-3.2 2.1-5.3 6.2-5.3 0 3.7-2.1 5.7-6.2 5.3zM12 13.6c0-2.7-1.9-4.4-5.7-4.4 0 3.2 1.9 4.9 5.7 4.4zM6.5 20.3h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-med" viewBox="0 0 24 24"><path d="M12 3.4l7 2.6v5.3c0 4.3-2.9 7.6-7 9.3-4.1-1.7-7-5-7-9.3V6l7-2.6zM12 8.5v6.2M8.9 11.6h6.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-dev" viewBox="0 0 24 24"><path d="M12 3.8l8.5 4.4L12 12.6 3.5 8.2 12 3.8zM3.5 12.2L12 16.6l8.5-4.4M3.5 16.2L12 20.6l8.5-4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 3.2c-4.9 0-8.8 3.4-8.8 7.6 0 2.4 1.3 4.6 3.3 6l-.9 3.6 3.9-2a10 10 0 002.5.3c4.9 0 8.8-3.4 8.8-7.6S16.9 3.2 12 3.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 9.4c0 3 2.1 4.8 4.6 5.2.5.1.9-.3.9-.8v-.7c0-.4-.3-.7-.7-.8l-1-.2-.7.8a5 5 0 01-1.8-1.9l.8-.6-.2-1c-.1-.4-.4-.7-.8-.7h-.7c-.2 0-.4.3-.4.7z" fill="currentColor"/></symbol>
+</svg>
+<!-- /@sprite -->
+<!-- @header active=tools sub=hub -->
+<header class="site-header" id="siteHeader">
+  <div class="wrap">
+    <a class="brand" href="https://root7.co.za/" aria-label="Root 7 home"><img class="brand-mark" src="/assets/brand/root7-rings-reverse.svg" alt="" width="36" height="36"><svg aria-hidden="true" focusable="false"><use href="#logo"/></svg></a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-item"><a href="https://root7.co.za/#focus">What we do</a><button class="nav-more" type="button" aria-expanded="false" aria-controls="sub-focus" aria-label="What we do menu"><svg viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <div class="nav-sub" id="sub-focus"><a href="https://root7.co.za/#focus">All three areas</a><a href="https://root7.co.za/#a-water">Water</a><a href="https://root7.co.za/#a-energy">Energy</a><a href="https://root7.co.za/#a-health">Healthcare</a><a href="https://root7.co.za/products.html" aria-current="page">In development</a></div></div>
+      <a href="https://root7.co.za/#approach">How we work</a>
+      <div class="nav-item"><a href="https://root7.co.za/ihers.html">iHERS</a><button class="nav-more" type="button" aria-expanded="false" aria-controls="sub-ihers" aria-label="iHERS menu"><svg viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <div class="nav-sub" id="sub-ihers"><a href="https://root7.co.za/ihers.html">Overview</a><a href="https://root7.co.za/ihers.html#value">What changes</a><a href="https://root7.co.za/ihers.html#demo">Watch the film</a><a href="https://root7.co.za/ihers.html#model">How it works</a><a href="https://root7.co.za/ihers.html#questions">Questions</a></div></div>
+      <div class="nav-item"><a href="https://root7.co.za/tools.html">Tools</a><button class="nav-more" type="button" aria-expanded="false" aria-controls="sub-tools" aria-label="Tools menu"><svg viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <div class="nav-sub" id="sub-tools"><a href="https://root7.co.za/govbidhub.html">GovBidHub</a><a href="https://root7.co.za/funding.html">FundHub</a><a href="https://root7.co.za/medical-aid-claim.html">MedClaimHub</a></div></div>
+      <div class="nav-item"><a href="https://root7.co.za/about.html">About</a><button class="nav-more" type="button" aria-expanded="false" aria-controls="sub-about" aria-label="About menu"><svg viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <div class="nav-sub" id="sub-about"><a href="https://root7.co.za/about.html">About Root 7</a><a href="https://root7.co.za/about.html#principles-title">What we believe</a><a href="https://root7.co.za/about.html#facts-title">Company details</a><a href="https://root7.co.za/about.html#questions">Questions</a></div></div>
+      <a class="btn btn-primary" href="https://root7.co.za/contact.html">Contact us</a>
     </nav>
-  </header>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileNav"><span aria-hidden="true"></span><b class="menu-label" style="font-weight:500">Menu</b></button>
+  </div>
+</header>
+<nav class="mobile-nav" id="mobileNav" aria-label="Main (mobile)">
+  <a href="https://root7.co.za/#focus" class="has-sub">What we do</a>
+  <div class="mobile-sub"><a href="https://root7.co.za/#a-water">Water</a><a href="https://root7.co.za/#a-energy">Energy</a><a href="https://root7.co.za/#a-health">Healthcare</a><a href="https://root7.co.za/products.html">In development</a></div>
+  <a href="https://root7.co.za/#approach">How we work</a>
+  <a href="https://root7.co.za/ihers.html" class="has-sub">iHERS</a>
+  <div class="mobile-sub"><a href="https://root7.co.za/ihers.html#value">What changes</a><a href="https://root7.co.za/ihers.html#demo">Watch the film</a><a href="https://root7.co.za/ihers.html#model">How it works</a><a href="https://root7.co.za/ihers.html#questions">Questions</a></div>
+  <a href="https://root7.co.za/tools.html" class="has-sub">Tools</a>
+  <div class="mobile-sub"><a href="https://root7.co.za/govbidhub.html">GovBidHub</a><a href="https://root7.co.za/funding.html">FundHub</a><a href="https://root7.co.za/medical-aid-claim.html">MedClaimHub</a></div>
+  <a href="https://root7.co.za/about.html" class="has-sub">About</a>
+  <div class="mobile-sub"><a href="https://root7.co.za/about.html#principles-title">What we believe</a><a href="https://root7.co.za/about.html#facts-title">Company details</a><a href="https://root7.co.za/about.html#questions">Questions</a></div>
+  <a class="btn btn-primary" href="https://root7.co.za/contact.html">Contact us <svg aria-hidden="true" focusable="false"><use href="#ar"/></svg></a>
+</nav>
+<!-- /@header -->
 
-  <main>
-    <!-- 1. SCREEN -->
-    <section id="tab-screen" class="tab" role="tabpanel">
-      <div class="intro">
-        <p class="eyebrow">Step 1 · Which municipalities to look at first</p>
-        <h1>Find where electricity is used but never billed.</h1>
-        <p class="lede">Municipalities buy bulk electricity and sell it on. When the bulk bill comes close to, or above, what customers are billed, some of that power is being lost or not billed. This step ranks municipalities on real National Treasury figures, so a team knows where a street-level search will pay off.</p>
-        <div class="flags">
-          <span class="pill pill-real">Real public data</span>
-          <span class="muted small" id="screen-source">National Treasury, Municipal Money</span>
+<main id="main">
+<section class="ml-main pd-main gt-main" aria-labelledby="page-title">
+  <div class="wrap">
+  <div class="pd-col">
+    <p class="label"><a href="https://root7.co.za/products.html">In development</a><span aria-hidden="true">/</span>GridTrace</p>
+    <h1 id="page-title">Find electricity that is used but not billed.</h1>
+    <p class="lede">Search any town in South Africa. GridTrace counts the buildings in each block of streets, compares the electricity they should use with what is billed, and shows your meter crews which streets to visit first.</p>
+    <ul class="pd-status" aria-label="What this page shows">
+      <li class="pd-chip real">Real buildings and streets</li>
+      <li class="pd-chip synth" id="chip-billing">Sample billing until you load your own</li>
+      <li class="pd-chip stage">Beta</li>
+    </ul>
+
+    <ol class="gt-steps" aria-label="How it works">
+      <li><b>1</b><span><strong>Choose an area.</strong> Type a town or suburb.</span></li>
+      <li><b>2</b><span><strong>See the hotspots.</strong> Orange and red blocks are where billing is lowest.</span></li>
+      <li><b>3</b><span><strong>Send crews.</strong> Add hotspots to a list with street names and directions.</span></li>
+    </ol>
+
+    <!-- STEP 1 -->
+    <section class="pd-section" id="step-area" aria-labelledby="s1-title">
+      <h2 id="s1-title"><span class="gt-num">1</span>Choose an area</h2>
+      <p class="pd-sub">Type the name of a town, suburb or township, then pick it from the list. You can also move the map and press “Check this area”.</p>
+      <form class="gt-search" id="search" role="search" autocomplete="off">
+        <div class="ml-search">
+          <label for="q">Town, suburb or street</label>
+          <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list" spellcheck="false" placeholder="For example Kroonstad, Soshanguve or Mthatha">
+          <ul class="ml-list" id="q-results" role="listbox" aria-label="Places" hidden></ul>
         </div>
-      </div>
-
-      <div class="controls">
-        <label>Financial year
-          <select id="f-year"></select>
-        </label>
-        <label>Province
-          <select id="f-prov"><option value="">All provinces</option></select>
-        </label>
-        <label>Show
-          <select id="f-show">
-            <option value="top">Highest bulk cost per R1 billed</option>
-            <option value="rand">Largest gap in Rand</option>
+        <div class="pd-field gt-size">
+          <label for="q-radius">How big an area</label>
+          <select class="pd-select" id="q-radius">
+            <option value="1">Small: 2 km across</option>
+            <option value="2" selected>Medium: 4 km across</option>
+            <option value="3">Large: 6 km across</option>
           </select>
-        </label>
-      </div>
-
-      <div class="kpis" id="screen-kpis"></div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Bulk electricity bought for every R1 billed</h2>
-          <p class="muted small">Above R1.00 the bulk bill was bigger than everything billed to customers. The Rand gap is the extra a municipality would bill if it matched the national middle value. Both are financial screens, not measured losses.</p>
         </div>
-        <div class="table-wrap">
-          <table class="rank" id="rank-table">
-            <thead><tr><th>#</th><th>Municipality</th><th>Province</th><th class="num">Billed</th><th class="num">Bulk bought</th><th class="num">Bulk per R1 billed</th><th class="num">Gap vs middle value</th><th></th></tr></thead>
+      </form>
+      <p class="ml-try" id="try">Or try</p>
+      <p class="pd-msg" id="area-status" role="status"></p>
+    </section>
+
+    <!-- AREA SUMMARY + STEP 2 -->
+    <section class="pd-section" id="step-map" aria-labelledby="area-title">
+      <p class="gt-kicker"><span class="gt-num">2</span>See the hotspots</p>
+      <h2 id="area-title">Opening the map…</h2>
+      <p class="pd-sub" id="area-sub"></p>
+      <p class="pd-note synth" id="billing-banner"></p>
+      <p class="pd-note gt-warn" id="coverage-note" hidden></p>
+      <ul class="pd-tiles" id="area-kpis" aria-label="Summary of this area"></ul>
+    </section>
+  </div>
+  </div>
+
+  <div class="gt-mapband" id="locate-body">
+    <div class="gt-map">
+      <div id="map" role="region" aria-label="Map of hotspots"></div>
+      <div class="gt-tools" role="toolbar" aria-label="Map view">
+        <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
+        <label class="gt-range">Colour strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Colour strength"></label>
+        <div class="gt-seg" role="group" aria-label="Background map">
+          <button class="pd-btn gt-tool" type="button" data-base="streets">Street map</button>
+          <button class="pd-btn gt-tool" type="button" data-base="dark">Dark map</button>
+        </div>
+      </div>
+      <button class="btn btn-primary gt-check" id="check-here" type="button" hidden>Check this area</button>
+      <div class="gt-legend" id="legend" aria-label="Colour key">
+        <span class="gt-legend-t">Share of expected electricity not billed</span>
+        <span class="gt-legend-bar"></span>
+        <span class="gt-legend-s"><span>Low</span><span>25%</span><span>50% or more</span></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+  <div class="pd-col">
+    <div class="gt-two">
+      <div class="pd-panel">
+        <h2>Biggest gaps in this area</h2>
+        <p class="pd-sub">Blocks where far less electricity is billed than the buildings should use. Pick one to see where it is.</p>
+        <ol class="gt-hot" id="hot-list"></ol>
+      </div>
+      <div class="ml-card pd-card gt-card" id="cell-card" aria-live="polite" tabindex="-1">
+        <p class="gt-empty">Pick a block on the map, or a hotspot in the list, to see its streets, directions and figures here.</p>
+      </div>
+    </div>
+
+    <!-- STEP 3 -->
+    <section class="pd-section" id="step-act" aria-labelledby="s3-title">
+      <h2 id="s3-title"><span class="gt-num">3</span>Send crews</h2>
+      <p class="pd-sub">Each job tells a meter audit crew where to go and what to check: bypassed or tampered meters, illegal connections and buildings with no account. Update the status as crews report back.</p>
+      <div class="pd-panel">
+        <div class="gt-headrow">
+          <div><h2 class="pd-h">Inspection list</h2><p class="pd-sub" id="job-count"></p></div>
+          <div class="pd-btns"><button class="pd-btn" type="button" id="export-jobs">Download for crews (spreadsheet)</button><button class="pd-btn quiet" type="button" id="print-jobs">Print</button></div>
+        </div>
+        <div class="pd-scroll">
+          <table class="pd-table gt-jobs" id="job-table">
+            <thead><tr><th>Where to go</th><th>Buildings</th><th>Not billed</th><th>Money at stake a year</th><th class="l">Status</th><th class="l"><span class="sr-only">Actions</span></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <p class="muted small" id="rank-note"></p>
+      </div>
+      <div class="pd-panel">
+        <h2>What it could recover</h2>
+        <p class="pd-sub" id="act-area"></p>
+        <div class="pd-field gt-slider"><label for="rec">If crews close <b id="rec-label">40%</b> of the gap in the top <b id="topn-label">15</b> hotspots</label><input type="range" id="rec" min="10" max="80" step="5" value="40"></div>
+        <ul class="pd-tiles" id="act-kpis"></ul>
+        <p class="pd-src" id="tariff-note"></p>
       </div>
     </section>
 
-    <!-- 2. LOCATE -->
-    <section id="tab-locate" class="tab" role="tabpanel" hidden>
-      <div class="locate">
-        <aside class="side">
-          <p class="eyebrow">Step 2 · Where in town</p>
-          <h1 class="h-sm" id="pilot-title">Pilot area</h1>
-          <div class="banner">
-            <strong>Sample billing data.</strong> Buildings on this map are real (OpenStreetMap). The billing figures are made up to show how the tool works, so the hotspots say nothing about this town. Stellenbosch was picked because its buildings are fully mapped.
-          </div>
-          <div class="kpis kpis-2" id="pilot-kpis"></div>
-          <h2 class="h-xs">Largest gaps between expected and billed use</h2>
-          <ol class="hot-list" id="hot-list"></ol>
-          <div class="layers">
-            <label><input type="checkbox" id="lyr-grid" checked> Gap by area (250 m squares)</label>
-            <label><input type="checkbox" id="lyr-lights"> Night-time lights (NASA, 2016)</label>
-          </div>
-        </aside>
-        <div class="map-wrap">
-          <div id="map" role="region" aria-label="Map of hotspots"></div>
-          <div class="legend" id="legend">
-            <div class="legend-title">Expected use not billed</div>
-            <div class="legend-bar"></div>
-            <div class="legend-scale"><span>0%</span><span>25%</span><span>50%+</span></div>
-          </div>
-          <div class="cell-card" id="cell-card" hidden></div>
+    <!-- STEP 4 -->
+    <section class="pd-section" id="step-billing" aria-labelledby="s4-title">
+      <h2 id="s4-title">Use your own billing</h2>
+      <p class="pd-sub">For real hotspots, load the municipality's billing as a spreadsheet saved as CSV: one row per account, with its latitude, longitude and the kWh billed over the last 12 months. The file is read on this computer only and is never uploaded.</p>
+      <div class="pd-panel">
+        <div class="pd-btns">
+          <label class="pd-btn gt-file">Load billing file<input type="file" id="billing-file" accept=".csv,text/csv" hidden></label>
+          <button class="pd-btn" type="button" id="billing-template">Download a blank template</button>
+          <button class="pd-btn quiet" type="button" id="billing-clear" hidden>Go back to sample billing</button>
+        </div>
+        <p class="pd-msg" id="billing-msg" role="status"></p>
+        <div class="pd-controls" style="margin-top:1rem">
+          <div class="pd-field"><label for="set-kwh">Typical use per building a month (kWh)</label><input class="pd-input" type="number" id="set-kwh" min="20" max="3000" step="10"></div>
+          <div class="pd-field"><label for="set-tariff">Average tariff (rand per kWh)</label><input class="pd-input" type="number" id="set-tariff" min="0.2" max="20" step="0.05"></div>
+          <label class="pd-check"><input type="checkbox" id="lyr-lights"> Show night-time lights on the map (NASA, 2016)</label>
         </div>
       </div>
     </section>
 
-    <!-- 3. ACT -->
-    <section id="tab-act" class="tab" role="tabpanel" hidden>
-      <div class="intro">
-        <p class="eyebrow">Step 3 · Send crews where it pays</p>
-        <h1>Turn hotspots into an inspection list.</h1>
-        <p class="lede">Each hotspot becomes a job for a meter audit team: check for bypassed or tampered meters, illegal connections and buildings with no account. The list is ordered by Rand at stake, so the first visits recover the most.</p>
-        <div class="flags"><span class="pill pill-sample">Sample data</span><span class="muted small">Figures below come from the sample billing on the map.</span></div>
+    <!-- WHERE TO START -->
+    <section class="pd-section" id="step-screen" aria-labelledby="s5-title">
+      <h2 id="s5-title">Not sure where to start?</h2>
+      <p class="pd-sub">These municipalities paid the most for bulk electricity compared with what they billed customers. It is a money signal, not a measured loss, and a good place to look first.</p>
+      <ul class="pd-tiles" id="screen-kpis"></ul>
+      <div class="pd-controls">
+        <div class="pd-field"><label for="f-year">Financial year</label><select class="pd-select" id="f-year"></select></div>
+        <div class="pd-field"><label for="f-prov">Province</label><select class="pd-select" id="f-prov"><option value="">All provinces</option></select></div>
+        <div class="pd-field"><label for="f-show">Order</label><select class="pd-select" id="f-show"><option value="top">Highest bulk cost per R1 billed</option><option value="rand">Largest gap in rand</option></select></div>
       </div>
-      <div class="act-grid">
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Recovery if crews close part of the gap</h2>
-          </div>
-          <label class="slider">Share of the gap recovered in the top <b id="topn-label">15</b> areas: <b id="rec-label">40%</b>
-            <input type="range" id="rec" min="10" max="80" step="5" value="40">
-          </label>
-          <div class="kpis kpis-3" id="act-kpis"></div>
-          <p class="muted small">Uses the tariff set for the pilot (R2.60 per kWh, an assumption). A real pilot would use the municipality's own tariffs and billing.</p>
-        </div>
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Inspection list</h2>
-            <p class="muted small">Sample jobs already on the list come from the database. Jobs you add here stay in this browser only.</p>
-          </div>
-          <div class="table-wrap">
-            <table class="rank" id="job-table">
-              <thead><tr><th>Area</th><th class="num">Buildings</th><th class="num">Not billed</th><th class="num">At stake a year</th><th>Status</th><th></th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
+      <div class="pd-scroll">
+        <table class="pd-table" id="rank-table">
+          <thead><tr><th>#</th><th class="l">Municipality</th><th class="l">Province</th><th>Billed</th><th>Bulk bought</th><th>Bulk per R1 billed</th></tr></thead>
+          <tbody></tbody>
+        </table>
       </div>
+      <p class="pd-src" id="rank-note"></p>
+      <p class="pd-src" id="screen-source"></p>
     </section>
 
-    <!-- 4. DATA -->
-    <section id="tab-data" class="tab" role="tabpanel" hidden>
-      <div class="intro">
-        <p class="eyebrow">Data and method</p>
-        <h1>What is real, what is sample, and why.</h1>
-      </div>
-      <div class="data-grid">
-        <div class="panel">
-          <h2>How a hotspot is found</h2>
-          <ol class="steps">
-            <li><b>Count buildings</b> in 250 m squares from OpenStreetMap.</li>
-            <li><b>Estimate expected use</b> for each square: buildings × typical monthly use (300 kWh, set per pilot), with less per building in very dense squares where dwellings are smaller.</li>
-            <li><b>Add the municipality's billing</b> by area: accounts and kWh billed for 12 months.</li>
-            <li><b>Compare.</b> Where expected use is well above billed use, and the square is built up, it becomes a hotspot ranked by Rand at stake.</li>
-          </ol>
-          <p class="muted small">In a live pilot, step 3 uses the municipality's own billing and prepaid vending file, matched to properties. Smart-meter or feeder readings, where they exist, sharpen the picture further.</p>
-        </div>
-        <div class="panel">
-          <h2>Sources and licences</h2>
-          <table class="src">
-            <thead><tr><th>Data</th><th>Status</th><th>Licence</th></tr></thead>
-            <tbody>
-              <tr><td>Electricity billed and bulk purchases per municipality (audited, 2021/22 to 2024/25)</td><td><span class="pill pill-real">Real</span></td><td>National Treasury terms: commercial use allowed with credit and date</td></tr>
-              <tr><td>Municipality names and provinces</td><td><span class="pill pill-real">Real</span></td><td>National Treasury terms</td></tr>
-              <tr><td>Building locations, pilot area</td><td><span class="pill pill-real">Real</span></td><td>© OpenStreetMap contributors, ODbL</td></tr>
-              <tr><td>Map background</td><td><span class="pill pill-real">Real</span></td><td>OpenFreeMap vector tiles, or OpenStreetMap tiles on computers without WebGL; © OpenStreetMap contributors</td></tr>
-              <tr><td>Night-time lights layer</td><td><span class="pill pill-real">Real</span></td><td>NASA Black Marble via NASA GIBS, no restrictions on reuse</td></tr>
-              <tr><td>Billing by area (accounts and kWh)</td><td><span class="pill pill-sample">Sample</span></td><td>Made up by Root 7 for this demo</td></tr>
-              <tr><td>Inspection jobs</td><td><span class="pill pill-sample">Sample</span></td><td>Made up by Root 7 for this demo</td></tr>
-              <tr><td>Eskom Data Portal</td><td><span class="pill">Not used</span></td><td>Eskom's terms don't allow commercial reuse</td></tr>
-            </tbody>
-          </table>
-          <p class="muted small" id="data-fresh"></p>
-          <p class="muted small">Source of municipal figures: National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool or its reading of the data. Figures are shown as reported; odd values are flagged, not corrected.</p>
-        </div>
-      </div>
-    </section>
-  </main>
+    <details class="pd-limits pd-about">
+      <summary>What these figures are, and are not</summary>
+      <ul>
+        <li><b>Buildings, streets, suburbs and house numbers are real.</b> They come from OpenStreetMap the first time anyone opens an area, and are kept for 30 days. Towns are well mapped. Some rural and informal areas still miss buildings, and GridTrace says so when an area looks thin.</li>
+        <li><b>Billing is sample data until you load your own.</b> It is made up so the tool can be shown, and says nothing about any real area. No open source of billing exists; it can only come from the municipality.</li>
+        <li><b>How a hotspot is found:</b> each block of about 280 m by 250 m gets an expected use (buildings × typical use a month, less per building where dwellings are packed close together). Where the billed use is at least 30% below that, in a block with 12 or more buildings, it is a hotspot, ranked by money at stake.</li>
+        <li><b>Each hotspot is named</b> by the main streets in its block and the nearest suburb, with the GPS point of its centre and a directions link. Where OpenStreetMap has a house number in the block, the nearest one is shown too.</li>
+        <li>Your inspection list and billing file stay in this browser. Nothing you add is sent to Root 7.</li>
+        <li>Place search uses GridTrace's own list of South African place names from OpenStreetMap. Street and address search uses public OpenStreetMap search services and can be busy.</li>
+        <li id="data-fresh"></li>
+        <li>Sources: © OpenStreetMap contributors (ODbL), read through the Overpass API; map tiles from OpenFreeMap, or OpenStreetMap on computers without WebGL; night-time lights from NASA Black Marble (GIBS); municipal figures from National Treasury, Municipal Money (municipaldata.treasury.gov.za). National Treasury does not endorse this tool. Eskom data is not used because its terms don't allow commercial reuse.</li>
+        <li>Questions or a wrong figure? Write to <a href="mailto:hello@root7.co.za">hello@root7.co.za</a>.</li>
+      </ul>
+    </details>
+    <p class="pd-more"><a href="https://root7.co.za/products.html">All products in development</a><a href="https://root7.co.za/electricity-balance.html">Electricity balance</a><a href="https://root7.co.za/tools.html">Tools</a></p>
+  </div>
+  </div>
+</section>
+</main>
 
-  <footer class="foot">
-    <span>Root 7 (Pty) Ltd · Reg. 2022/458690/07 · Demo build, December 2026</span>
-    <span>Map data © OpenStreetMap contributors · Municipal figures: National Treasury</span>
-  </footer>
+<!-- @footer -->
+<footer class="site-footer">
+  <div class="wrap foot">
+    <div>
+      <a class="brand" href="https://root7.co.za/" aria-label="Root 7 home"><svg aria-hidden="true" focusable="false"><use href="#logo"/></svg></a>
+      <p class="foot-about">We’re a South African technology company that gets to the root of problems in water, energy and healthcare.</p>
+    </div>
+    <div>
+      <h2>Explore</h2>
+      <ul>
+        <li><a href="https://root7.co.za/#focus">What we do</a></li>
+        <li><a href="https://root7.co.za/#approach">How we work</a></li>
+        <li><a href="https://root7.co.za/ihers.html">iHERS</a></li>
+        <li><a href="https://root7.co.za/tools.html">Tools</a></li>
+        <li><a href="https://root7.co.za/about.html">About</a></li>
+        <li><a href="https://root7.co.za/contact.html">Contact us</a></li>
+        <li><a href="https://www.linkedin.com/company/145420813/" target="_blank" rel="noopener">LinkedIn</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="legalbar">
+    <div class="wrap">
+      <span>Root 7 (Pty) Ltd · Reg. 2022/458690/07 · 100% woman-owned</span>
+      <span><a href="https://root7.co.za/privacy.html">Privacy notice</a> · © <span id="year">2026</span> Root 7</span>
+    </div>
+  </div>
+</footer>
+<!-- /@footer -->
 
-  <script src="config.js"></script>
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="app.js"></script>
+<script src="/config.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="/app.js?v=12"></script>
 </body>
 </html>

@@ -181,3 +181,12 @@
 #billing-report{margin:1rem 0 1.4rem}
 @media (max-width:640px){.gt-fieldgrid{grid-template-columns:1fr}.gt-spectable td:first-child{width:40%}}
 .gt-panel{border:1px solid var(--line-2);border-radius:14px;background:var(--bg-2);padding:1.2rem 1.3rem}
+/* phones: keep the map controls on one short row so the map stays visible */
+@media (max-width:560px){
+  .gt-tools{left:8px;top:8px;right:8px;gap:.35rem;flex-wrap:nowrap}
+  .gt-tool{min-height:36px;padding:.3rem .65rem;font-size:.84rem}
+  #toggle-grid{min-width:0}
+  .gt-seg{gap:.25rem}
+  .gt-legend{width:auto;right:56px;padding:.5rem .65rem;font-size:.74rem}
+  .gt-mapwrap .gt-map{min-height:380px;height:62vh}
+}

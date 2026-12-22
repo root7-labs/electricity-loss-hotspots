@@ -35,7 +35,7 @@ h2 { font-family: var(--sans); font-weight: 500; font-size: 16px; }
 
 .top { display: flex; align-items: center; gap: 22px; padding: 14px 28px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; background: rgba(6, 8, 11, 0.92); backdrop-filter: blur(8px); }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; }
-.brand img { display: block; height: 30px; width: auto; }
+.brand img { display: block; height: 42px; width: auto; }
 .product { display: flex; align-items: center; gap: 10px; padding-left: 18px; border-left: 1px solid var(--line); }
 .product-name { font-family: var(--serif); font-size: 20px; letter-spacing: -0.01em; }
 .tabs { margin-left: auto; display: flex; gap: 4px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }

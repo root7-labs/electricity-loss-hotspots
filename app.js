@@ -398,10 +398,10 @@ function computeCells() {
     const id = `${a.key}|${c.r}|${c.c}`;
     const south = a.south + c.r * a.cell_lat, west = a.west + c.c * a.cell_lon;
     const expMonth = c.n * kwh * density(c.n), exp12 = expMonth * 12;
-    let accounts, billed12, months = null;
+    let accounts, billed12, months = null, flags = null;
     if (fileAgg) {
       const f = fileAgg.get(`${c.r}|${c.c}`) || { accounts: 0, kwh: 0 };
-      accounts = f.accounts; billed12 = f.kwh;
+      accounts = f.accounts; billed12 = f.kwh; months = f.months || null; flags = f;
     } else {
       const r1 = hash01(id + "a"), r2 = hash01(id + "b"), rh = hash01(id + "h");
       const tier = c.n >= 12 && c.n <= 250 && rh < 0.14 ? 2 : rh < 0.3 ? 1 : 0;
@@ -416,7 +416,7 @@ function computeCells() {
       id, r: c.r, c: c.c, n: c.n, st: c.st || [], pl: c.pl, ad: c.ad,
       south, north: south + a.cell_lat, west, east: west + a.cell_lon,
       lat: south + a.cell_lat / 2, lon: west + a.cell_lon / 2,
-      accounts, exp12, billed12, months, expMonth,
+      accounts, exp12, billed12, months, expMonth, zero: flags?.zero || 0, disc: flags?.disc || 0, est: flags?.est || 0,
       gapPct: exp12 > 0 ? Math.max(0, 100 * (1 - billed12 / exp12)) : 0, gapK, gapR: gapK * tariff,
     };
   });
@@ -428,8 +428,10 @@ function aggregateBilling(points) {
     const r = Math.floor((p.lat - a.south) / a.cell_lat), c = Math.floor((p.lon - a.west) / a.cell_lon);
     if (r < 0 || c < 0 || r >= a.rows || c >= a.cols) continue;
     inA++;
-    const k = `${r}|${c}`, cur = m.get(k) || { accounts: 0, kwh: 0 };
-    cur.accounts++; cur.kwh += p.kwh; m.set(k, cur);
+    const k = `${r}|${c}`, cur = m.get(k) || { accounts: 0, kwh: 0, zero: 0, disc: 0, est: 0, months: state.billing.months ? Array(12).fill(0) : null };
+    cur.accounts++; cur.kwh += p.kwh; if (p.zero) cur.zero++; if (p.disc) cur.disc++; if (p.est) cur.est++;
+    if (cur.months && p.months) p.months.forEach((v, i) => (cur.months[i] += v));
+    m.set(k, cur);
   }
   state.billing.inArea = inA; state.billing.outArea = points.length - inA;
   return m;
@@ -530,27 +532,145 @@ function parseCSV(text) {
   if (f || row.length) { row.push(f); rows.push(row); }
   return rows.filter((r) => r.some((x) => x.trim()));
 }
-function loadBillingFile(file) {
-  const reader = new FileReader();
-  reader.onload = () => {
-    const rows = parseCSV(String(reader.result));
-    const head = (rows.shift() || []).map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-    const find = (...names) => head.findIndex((h) => names.includes(h));
-    const iLat = find("latitude", "lat", "y"), iLon = find("longitude", "lon", "lng", "long", "x");
-    const iK = find("kwh_billed_12_months", "kwh_12m", "kwh_12_months", "kwh", "kwh_billed", "annual_kwh");
-    if (iLat < 0 || iLon < 0 || iK < 0) { $("#billing-msg").className = "pd-msg bad"; $("#billing-msg").textContent = "The file needs columns named latitude, longitude and kwh_billed_12_months. The blank template shows the layout."; return; }
-    const pts = [];
-    for (const r of rows) {
-      const lat = parseFloat(String(r[iLat]).replace(",", ".")), lon = parseFloat(String(r[iLon]).replace(",", ".")), kwh = parseFloat(String(r[iK]).replace(/\s/g, "").replace(",", "."));
-      if (isFinite(lat) && isFinite(lon) && isFinite(kwh) && kwh >= 0) pts.push({ lat, lon, kwh });
-    }
-    if (!pts.length) { $("#billing-msg").className = "pd-msg bad"; $("#billing-msg").textContent = "No usable rows were found in that file."; return; }
-    $("#billing-msg").className = "pd-msg"; $("#billing-msg").textContent = `Loaded ${fmtN(pts.length)} accounts from ${file.name}.`;
-    state.billing = { name: file.name, points: pts, inArea: 0, outArea: 0 };
-    refreshAfterChange();
-  };
-  reader.readAsText(file);
+// ---------- billing file: CSV or Excel, read in this browser only ----------
+const BILL_FIELDS = [
+  { k: "account", label: "Account or meter number", req: "yes", syn: ["account", "account_no", "account_number", "acc_no", "accno", "acc", "customer_number", "customer_no", "meter", "meter_no", "meter_number", "meter_serial", "meter_id"] },
+  { k: "lat", label: "Latitude", req: "loc", syn: ["latitude", "lat", "gps_lat", "gps_latitude", "y", "y_coord"] },
+  { k: "lon", label: "Longitude", req: "loc", syn: ["longitude", "lon", "lng", "long", "gps_lon", "gps_long", "gps_longitude", "x", "x_coord"] },
+  { k: "erf", label: "Erf or stand number", req: "loc", syn: ["erf", "erf_no", "erf_number", "stand", "stand_no", "stand_number", "property", "property_no", "property_number", "parcel", "parcel_no", "sg_code", "sg_21"] },
+  { k: "kwh12", label: "kWh over the last 12 months", req: "kwh", syn: ["kwh_billed_12_months", "kwh_12m", "kwh_12_months", "kwh_12_month", "annual_kwh", "kwh_year", "kwh_annual", "total_kwh", "kwh_total", "kwh_billed", "kwh"] },
+  { k: "meter_type", label: "Meter type (prepaid, conventional, smart)", req: "", syn: ["meter_type", "metering_type", "type_of_meter", "prepaid", "prepaid_or_conventional"] },
+  { k: "tariff", label: "Tariff or customer type", req: "", syn: ["tariff", "tariff_code", "tariff_name", "customer_type", "consumer_type", "category", "account_type", "customer_category"] },
+  { k: "status", label: "Account status", req: "", syn: ["status", "account_status", "acc_status", "meter_status"] },
+  { k: "est", label: "Months with estimated readings", req: "", syn: ["estimated_months", "est_months", "months_estimated", "estimated_readings", "no_of_estimates"] },
+  { k: "addr", label: "Street address", req: "", syn: ["address", "street_address", "physical_address", "service_address", "premises_address", "site_address"] },
+];
+const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const normHead = (h) => String(h ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+// A monthly kWh column: "Jul 2025", "kWh Jul-25", "2025-07", "202507", "month_1"
+function monthKey(h) {
+  const s = h.replace(/^kwh_|_kwh$/g, "").replace(/^(consumption|usage|units|purchased?)_|_(consumption|usage|units|purchased?)$/g, "");
+  let m = s.match(/^([a-z]{3})[a-z]*_?(\d{2}|\d{4})?$/); if (m && MON.includes(m[1])) return { sort: (m[2] ? (+m[2] < 100 ? 2000 + +m[2] : +m[2]) : 0) * 100 + MON.indexOf(m[1]) + 1, label: m[1][0].toUpperCase() + m[1].slice(1) + (m[2] ? " " + (m[2].length === 2 ? "20" + m[2] : m[2]) : "") };
+  m = s.match(/^(\d{4})_?(\d{1,2})$/); if (m && +m[2] >= 1 && +m[2] <= 12) return { sort: +m[1] * 100 + +m[2], label: `${MON[+m[2] - 1][0].toUpperCase()}${MON[+m[2] - 1].slice(1)} ${m[1]}` };
+  m = s.match(/^m(?:onth)?_?(\d{1,2})$/); if (m && +m[1] >= 1 && +m[1] <= 12) return { sort: +m[1], label: `Month ${m[1]}` };
+  return null;
 }
+const num = (v) => { if (v == null || v === "") return NaN; if (typeof v === "number") return v; return parseFloat(String(v).replace(/\s/g, "").replace(/(\d),(\d{1,6})$/, "$1.$2").replace(/,/g, "")); };
+
+async function readRows(file) {
+  if (/\.(xlsx|xls|xlsm|ods)$/i.test(file.name)) {
+    const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+  }
+  let text = await file.text();
+  const first = text.split(/\r?\n/, 1)[0] || "";
+  if ((first.match(/;/g) || []).length > (first.match(/,/g) || []).length) text = text.replace(/;/g, ","); // semicolon CSV from Excel
+  return parseCSV(text);
+}
+function guessMap(head) {
+  const map = {};
+  for (const f of BILL_FIELDS) { const i = head.findIndex((h) => f.syn.includes(h)); if (i >= 0) map[f.k] = i; }
+  const months = head.map((h, i) => ({ i, mk: monthKey(h) })).filter((x) => x.mk).sort((a, b) => a.mk.sort - b.mk.sort).slice(-12);
+  return { map, months };
+}
+const pending = { rows: null, head: null, name: "", erf: null };
+async function loadBillingFile(file) {
+  const msg = $("#billing-msg"); msg.className = "pd-msg"; msg.textContent = `Reading ${file.name}…`;
+  try {
+    const rows = (await readRows(file)).filter((r) => r.some((v) => String(v).trim() !== ""));
+    if (rows.length < 2) throw new Error("The file looks empty");
+    pending.head = rows[0].map(normHead); pending.rawHead = rows[0].map((h) => String(h).trim() || "(no name)");
+    pending.rows = rows.slice(1); pending.name = file.name;
+    const g = guessMap(pending.head); pending.months = g.months;
+    drawMapping(g.map);
+    msg.textContent = `Found ${fmtN(pending.rows.length)} rows and ${pending.head.length} columns in ${file.name}. Check which column is which, then press Use this file.`;
+  } catch (e) { console.error(e); msg.className = "pd-msg bad"; msg.textContent = `${e.message || "That file could not be read"}. Save it as CSV or Excel (.xlsx) and try again.`; }
+}
+function drawMapping(map) {
+  const opts = (sel) => `<option value="">Not in this file</option>` + pending.rawHead.map((h, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc(h)}</option>`).join("");
+  $("#billing-fields").innerHTML = BILL_FIELDS.map((f) => `<div class="pd-field"><label for="bm-${f.k}">${f.label}${f.req === "yes" ? " <i>needed</i>" : ""}</label><select class="pd-select" id="bm-${f.k}" data-field="${f.k}">${opts(map[f.k])}</select></div>`).join("");
+  const m = pending.months;
+  $("#billing-months").innerHTML = m.length ? `<b>${m.length} monthly kWh columns found:</b> ${esc(m[0].mk.label)} to ${esc(m[m.length - 1].mk.label)}. GridTrace adds them up and shows them month by month.` : `No monthly kWh columns found. That's fine if the file has a 12-month total. Monthly columns help, because they show when use dropped.`;
+  $("#billing-map").hidden = false;
+  $("#billing-map").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function readMapping() { const m = {}; $$("#billing-fields select").forEach((s) => { if (s.value !== "") m[s.dataset.field] = +s.value; }); return m; }
+function applyMapping() {
+  const m = readMapping(), msg = $("#billing-msg"), months = pending.months;
+  const hasLL = m.lat != null && m.lon != null, hasErf = m.erf != null;
+  if (!hasLL && !hasErf) { msg.className = "pd-msg bad"; msg.textContent = "GridTrace needs to know where each account is: either latitude and longitude, or an erf or stand number plus a second file with each erf's location."; return; }
+  if (m.kwh12 == null && months.length < 3) { msg.className = "pd-msg bad"; msg.textContent = "GridTrace needs kWh: either a 12-month total or monthly kWh columns."; return; }
+  if (!hasLL && !pending.erf) { $("#erf-step").hidden = false; msg.className = "pd-msg"; msg.textContent = "This file has erf or stand numbers but no GPS points. Load the erf locations file below to place each account on the map."; return; }
+  const rep = { rows: pending.rows.length, placed: 0, noLoc: 0, projected: 0, swapped: 0, noKwh: 0, zero: 0, disc: 0, est: 0, prepaid: 0, nonDom: 0 };
+  const pts = [];
+  for (const r of pending.rows) {
+    let lat = NaN, lon = NaN;
+    if (hasLL) { lat = num(r[m.lat]); lon = num(r[m.lon]); }
+    if (!(isFinite(lat) && isFinite(lon)) && hasErf && pending.erf) { const e = pending.erf.get(String(r[m.erf]).trim().toUpperCase().replace(/^0+/, "")); if (e) [lat, lon] = e; }
+    if (isFinite(lat) && isFinite(lon)) {
+      if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { rep.projected++; continue; }
+      if (lat > 0 && lat >= 22 && lat <= 35.5) lat = -lat;
+      if (lat >= 16 && lat <= 33.5 && lon <= -22 && lon >= -35.5) { [lat, lon] = [lon, lat]; rep.swapped++; }
+    }
+    if (!(isFinite(lat) && isFinite(lon)) || lat < -35.5 || lat > -22 || lon < 16 || lon > 33.5) { rep.noLoc++; continue; }
+    let mv = null, kwh = NaN;
+    if (months.length) { mv = months.map((x) => { const v = num(r[x.i]); return isFinite(v) && v >= 0 ? v : 0; }); kwh = mv.reduce((s, v) => s + v, 0); }
+    if (m.kwh12 != null) { const t = num(r[m.kwh12]); if (isFinite(t) && t >= 0) kwh = t; }
+    if (!isFinite(kwh) || kwh < 0) { rep.noKwh++; continue; }
+    const text = (k) => (m[k] != null ? String(r[m[k]]).trim().toLowerCase() : "");
+    const st = text("status"), mt = text("meter_type"), tf = text("tariff"), est = m.est != null ? num(r[m.est]) : NaN;
+    const p = { lat, lon, kwh, months: mv, zero: kwh === 0, disc: /disc|cut|block|suspend|inactive/.test(st), prepaid: /pre/.test(mt) || mt === "p" || mt === "yes", est: isFinite(est) && est >= 6, nonDom: tf && !/dom|res|house|indig|ebsst|fbe|life ?line|low/.test(tf) };
+    rep.placed++; if (p.zero) rep.zero++; if (p.disc) rep.disc++; if (p.est) rep.est++; if (p.prepaid) rep.prepaid++; if (p.nonDom) rep.nonDom++;
+    pts.push(p);
+  }
+  if (!pts.length) { msg.className = "pd-msg bad"; msg.textContent = rep.projected ? "The coordinates look like a map projection (large numbers), not GPS. Export them as latitude and longitude in decimal degrees (WGS84), for example -26.20410 and 28.04730." : "No row could be placed on the map. Check that the location columns are picked correctly."; return; }
+  const dom = pts.filter((p) => !p.nonDom && p.kwh > 0).map((p) => p.kwh / 12).sort((a, b) => a - b);
+  const median = dom.length >= 30 ? Math.round(dom[Math.floor(dom.length / 2)] / 10) * 10 : null;
+  state.billing = { name: pending.name, points: pts, inArea: 0, outArea: 0, months: months.length === 12 ? months.map((x) => x.mk.label) : null, report: rep, median };
+  $("#billing-map").hidden = true; $("#erf-step").hidden = true;
+  msg.className = "pd-msg"; msg.textContent = `Using ${fmtN(pts.length)} accounts from ${pending.name}.`;
+  refreshAfterChange(); drawReport();
+}
+function drawReport() {
+  const b = state.billing, el = $("#billing-report");
+  if (!b) { el.innerHTML = ""; el.hidden = true; return; }
+  const r = b.report, line = (n, t) => (n ? `<li><b>${fmtN(n)}</b> ${t}</li>` : "");
+  el.innerHTML = `<p class="mc-h">What GridTrace found in your file</p><ul class="gt-report">
+    ${line(r.placed, "accounts placed on the map")}
+    ${line(b.inArea, `of them inside ${esc(state.areaName || "this area")}`)}
+    ${line(r.noLoc, "rows had no usable location and were left out")}
+    ${line(r.projected, "rows had map-projection coordinates instead of GPS and were left out")}
+    ${line(r.swapped, "rows had latitude and longitude the wrong way round, now fixed")}
+    ${line(r.noKwh, "rows had no kWh and were left out")}
+    ${line(r.zero, "accounts billed or bought no electricity in 12 months: worth a visit")}
+    ${line(r.disc, "accounts are disconnected or blocked")}
+    ${line(r.est, "accounts had 6 or more estimated readings, so their billing may hide losses")}
+    ${line(r.prepaid, "prepaid meters")}
+    ${line(r.nonDom, "business or other non-household accounts")}
+  </ul>${b.median ? `<p class="pd-sub">Households in your file use about <b>${b.median} kWh a month</b>. <button class="mc-textbtn" type="button" id="use-median">Use ${b.median} kWh as typical use</button></p>` : ""}`;
+  el.hidden = false;
+  $("#use-median")?.addEventListener("click", () => { $("#set-kwh").value = b.median; $("#set-kwh").dispatchEvent(new Event("change")); $("#use-median").textContent = "Typical use updated"; });
+}
+async function loadErfFile(file) {
+  const msg = $("#billing-msg");
+  try {
+    const rows = (await readRows(file)).filter((r) => r.some((v) => String(v).trim() !== ""));
+    const head = rows[0].map(normHead);
+    const iE = head.findIndex((h) => BILL_FIELDS[3].syn.includes(h)), iLa = head.findIndex((h) => BILL_FIELDS[1].syn.includes(h)), iLo = head.findIndex((h) => BILL_FIELDS[2].syn.includes(h));
+    if (iE < 0 || iLa < 0 || iLo < 0) throw new Error("The erf locations file needs columns named erf_number, latitude and longitude");
+    const map = new Map();
+    for (const r of rows.slice(1)) { const la = num(r[iLa]), lo = num(r[iLo]); if (isFinite(la) && isFinite(lo)) map.set(String(r[iE]).trim().toUpperCase().replace(/^0+/, ""), [la, lo]); }
+    pending.erf = map; $("#erf-msg").textContent = `${fmtN(map.size)} erf locations loaded from ${file.name}.`;
+    applyMapping();
+  } catch (e) { msg.className = "pd-msg bad"; msg.textContent = `${e.message || "That file could not be read"}.`; }
+}
+const TEMPLATE = "account_number,erf_number,latitude,longitude,street_address,meter_type,tariff,account_status,estimated_months,kwh_2025_07,kwh_2025_08,kwh_2025_09,kwh_2025_10,kwh_2025_11,kwh_2025_12,kwh_2026_01,kwh_2026_02,kwh_2026_03,kwh_2026_04,kwh_2026_05,kwh_2026_06\n"
+  + "1000234,4512,-27.66881,27.23390,12 Church Street,prepaid,domestic,active,0,310,325,290,270,240,230,235,250,265,290,320,340\n"
+  + "1000235,4513,-27.66874,27.23412,14 Church Street,conventional,domestic,active,7,0,0,0,0,0,0,0,0,0,0,0,0\n"
+  + "1000236,4514,-27.66860,27.23431,16 Church Street,prepaid,domestic,disconnected,0,120,80,0,0,0,0,0,0,0,0,0,0\n";
+
 function download(name, text) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
@@ -558,7 +678,7 @@ function download(name, text) {
 }
 function refreshAfterChange() {
   if (!state.area) return;
-  computeCells(); renderSide(); updateMapData();
+  computeCells(); renderSide(); updateMapData(); if (state.billing) drawReport();
   if (state.selectedId) selectCell(state.selectedId, false);
   renderAct();
 }
@@ -759,7 +879,8 @@ function selectCell(id, fly) {
       <div><span>Expected a year</span><b>${fmtKwh(c.exp12)}</b></div>
       <div><span>Billed a year${state.billing ? "" : " (sample)"}</span><b>${fmtKwh(c.billed12)}</b></div>
     </div>
-    ${c.months ? `<h3>Month by month (sample)</h3><p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, July 2025 to June 2026</p>${barChart(c)}` : ""}
+    ${state.billing && (c.zero || c.disc || c.est) ? `<ul class="gt-flags">${c.zero ? `<li><b>${c.zero}</b> accounts here billed or bought nothing in 12 months</li>` : ""}${c.disc ? `<li><b>${c.disc}</b> disconnected or blocked accounts</li>` : ""}${c.est ? `<li><b>${c.est}</b> accounts mostly on estimated readings</li>` : ""}</ul>` : ""}
+    ${c.months ? `<h3>Month by month${state.billing ? "" : " (sample)"}</h3><p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, ${state.billing ? `${esc(state.billing.months[0])} to ${esc(state.billing.months[11])}` : "July 2025 to June 2026"}</p>${barChart(c)}` : ""}
     <div class="pd-btns gt-cardbtns"><button class="btn ${job ? "btn-ghost" : "btn-primary"}" type="button" id="add-job" ${job ? "disabled" : ""}>${job ? "On the inspection list" : "Add to the inspection list"}</button></div>`;
   $("[data-copy]", card).addEventListener("click", (e) => { navigator.clipboard?.writeText(e.target.dataset.copy); e.target.textContent = "Copied"; });
   const btn = $("#add-job");
@@ -844,8 +965,12 @@ function initSettings() {
   };
   $("#set-kwh").addEventListener("change", save); $("#set-tariff").addEventListener("change", save);
   $("#billing-file").addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) loadBillingFile(f); e.target.value = ""; });
-  $("#billing-template").addEventListener("click", () => download("gridtrace-billing-template.csv", "account,latitude,longitude,kwh_billed_12_months\nACC0001,-33.93512,18.86101,3650\nACC0002,-33.93530,18.86145,0\nACC0003,-33.93478,18.86210,4210\n"));
-  $("#billing-clear").addEventListener("click", () => { state.billing = null; refreshAfterChange(); });
+  $("#erf-file").addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) loadErfFile(f); e.target.value = ""; });
+  $("#billing-use").addEventListener("click", applyMapping);
+  $("#billing-cancel").addEventListener("click", () => { $("#billing-map").hidden = true; $("#erf-step").hidden = true; $("#billing-msg").textContent = ""; });
+  $("#billing-template").addEventListener("click", () => download("gridtrace-billing-template.csv", TEMPLATE));
+  $("#erf-template").addEventListener("click", () => download("gridtrace-erf-locations-template.csv", "erf_number,latitude,longitude\n4512,-27.66881,27.23390\n4513,-27.66874,27.23412\n"));
+  $("#billing-clear").addEventListener("click", () => { state.billing = null; pending.erf = null; refreshAfterChange(); drawReport(); $("#billing-msg").textContent = ""; });
 }
 
 // ---------- start ----------

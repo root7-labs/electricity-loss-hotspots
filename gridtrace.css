@@ -161,3 +161,23 @@
 .gt-jobs td:nth-child(5) input{flex:1 1 14rem}
 .gt-jobs td:nth-child(6){flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem}
 .gt-jobs tr td:empty{display:none}
+/* step 4: billing file */
+.gt-spectable{width:100%;border-collapse:collapse;margin:.4rem 0 1rem;font-size:.95rem;color:rgba(6,8,11,.8)}
+.gt-spectable th{text-align:left;font-weight:500;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:rgba(6,8,11,.55);padding:.4rem .6rem .4rem 0;border-bottom:1px solid rgba(6,8,11,.15)}
+.gt-spectable td{vertical-align:top;padding:.6rem .8rem .6rem 0;border-bottom:1px solid rgba(6,8,11,.1);line-height:1.45}
+.gt-spectable td:first-child{width:34%}
+.gt-spectable b{color:var(--bg);font-weight:500;display:block}
+.gt-spectable i,.gt-fieldgrid label i{font-style:normal;font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;color:#9A3412}
+.gt-fieldgrid label i{color:var(--root)}
+.gt-dont{margin:0!important;font-size:.98rem!important}
+.gt-dont b{color:var(--bg);font-weight:500}
+.gt-mapcols{margin:1rem 0}
+.gt-fieldgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem 1rem;margin:.6rem 0 1rem}
+.gt-fieldgrid .pd-select{width:100%}
+.gt-report{list-style:none;margin:.4rem 0 .8rem;padding:0;display:grid;gap:.35rem;color:var(--dim)}
+.gt-report b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+.gt-flags{list-style:none;margin:.2rem 0 1rem;padding:.7rem .9rem;border-radius:10px;background:rgba(232,96,60,.1);color:rgba(6,8,11,.8);display:grid;gap:.25rem;font-size:.95rem}
+.gt-flags b{color:#9A3412}
+#billing-report{margin:1rem 0 1.4rem}
+@media (max-width:640px){.gt-fieldgrid{grid-template-columns:1fr}.gt-spectable td:first-child{width:40%}}
+.gt-panel{border:1px solid var(--line-2);border-radius:14px;background:var(--bg-2);padding:1.2rem 1.3rem}

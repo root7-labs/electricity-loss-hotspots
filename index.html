@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/assets/steps.css?v=1">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/gridtrace.css?v=5">
+<link rel="stylesheet" href="/gridtrace.css?v=6">
 <script src="/assets/site.js" defer></script>
 <script src="/assets/scene.js" defer></script>
 </head>
@@ -198,13 +198,52 @@
     <!-- STEP 4 -->
     <section class="mc-step" id="s4" aria-labelledby="h4" hidden>
       <h2 id="h4" tabindex="-1">Do you have the municipality's billing?</h2>
-      <p class="mc-lead">Load it as a spreadsheet saved as CSV: one row per account, with its latitude, longitude and the kWh billed over the last 12 months. The hotspots then use your real figures. The file is read on this computer only and is never uploaded.</p>
+      <p class="mc-lead">Upload an export from the billing or prepaid vending system. GridTrace then compares each block's buildings with what its accounts really paid for. The file is read on this computer only. It is never uploaded to Root 7.</p>
+
+      <div class="ml-card mc-verdict gt-spec">
+        <span class="ml-tag">What the file needs</span>
+        <h3>One row per account, for the last 12 months.</h3>
+        <p>A spreadsheet (Excel or CSV) from SAMRAS, Solar, Promun, Venus, SAP or any other billing system works. Column names don't have to match: you pick which column is which after you upload.</p>
+        <table class="gt-spectable">
+          <thead><tr><th>Column</th><th>Why GridTrace needs it</th></tr></thead>
+          <tbody>
+            <tr><td><b>Account or meter number</b><i>needed</i></td><td>Counts the accounts in each block and lets crews find the right meter.</td></tr>
+            <tr><td><b>Where it is</b><i>needed</i></td><td>Latitude and longitude in decimal degrees (for example -26.20410 and 28.04730). No GPS? Give the erf or stand number, plus a second file of erf locations from the municipality's GIS or valuation roll.</td></tr>
+            <tr><td><b>kWh</b><i>needed</i></td><td>Twelve monthly columns (best: shows when use dropped) or one 12-month total. For prepaid meters, use kWh bought from the vending system.</td></tr>
+            <tr><td><b>Meter type</b></td><td>Prepaid, conventional or smart. Prepaid meters with no purchases for months are a strong lead.</td></tr>
+            <tr><td><b>Tariff or customer type</b></td><td>Separates households from businesses, so the estimate of typical household use stays fair.</td></tr>
+            <tr><td><b>Account status</b></td><td>Active, disconnected or closed. Buildings with disconnected accounts that still look lived in are worth a visit.</td></tr>
+            <tr><td><b>Months with estimated readings</b></td><td>Estimated bills can hide losses for months.</td></tr>
+            <tr><td><b>Street address</b></td><td>Printed on crew job sheets.</td></tr>
+          </tbody>
+        </table>
+        <p class="gt-dont"><b>Leave out</b> names, ID numbers, phone numbers and bank details. GridTrace doesn't need them.</p>
+      </div>
+
       <div class="pd-btns">
-        <label class="btn btn-primary gt-file">Load billing file<input type="file" id="billing-file" accept=".csv,text/csv" hidden></label>
-        <button class="pd-btn" type="button" id="billing-template">Download a blank template</button>
+        <label class="btn btn-primary gt-file">Upload billing file<input type="file" id="billing-file" accept=".csv,.txt,.xlsx,.xls,text/csv" hidden></label>
+        <button class="pd-btn" type="button" id="billing-template">Download a template</button>
         <button class="pd-btn quiet" type="button" id="billing-clear" hidden>Go back to sample billing</button>
       </div>
       <p class="pd-msg" id="billing-msg" role="status"></p>
+
+      <div class="gt-panel gt-mapcols" id="billing-map" hidden>
+        <p class="mc-h">Which column is which?</p>
+        <p class="pd-sub">GridTrace has made its best guess. Change any that are wrong. You need an account number, a location and kWh.</p>
+        <div class="gt-fieldgrid" id="billing-fields"></div>
+        <p class="pd-sub" id="billing-months"></p>
+        <div class="pd-btns"><button class="btn btn-primary" type="button" id="billing-use">Use this file</button><button class="pd-btn quiet" type="button" id="billing-cancel">Cancel</button></div>
+      </div>
+
+      <div class="gt-panel gt-mapcols" id="erf-step" hidden>
+        <p class="mc-h">Where is each erf?</p>
+        <p class="pd-sub">Upload a file with three columns: erf_number, latitude and longitude. The municipality's GIS team can export it from the valuation roll or cadastral layer.</p>
+        <div class="pd-btns"><label class="btn btn-primary gt-file">Upload erf locations<input type="file" id="erf-file" accept=".csv,.txt,.xlsx,.xls" hidden></label><button class="pd-btn" type="button" id="erf-template">Download a template</button></div>
+        <p class="pd-msg" id="erf-msg" role="status"></p>
+      </div>
+
+      <div id="billing-report" hidden></div>
+
       <p class="mc-h">Fine-tune the estimate</p>
       <div class="pd-controls">
         <div class="pd-field"><label for="set-kwh">Typical use per building a month (kWh)</label><input class="pd-input" type="number" id="set-kwh" min="20" max="3000" step="10"></div>
@@ -277,6 +316,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=17"></script>
+<script type="module" src="/app.js?v=18"></script>
 </body>
 </html>

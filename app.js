@@ -1,4 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { VectorTile } from "https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.3/+esm";
+import Pbf from "https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm";
 
 const CFG = window.ELH_CONFIG;
 const sb = createClient(CFG.supabaseUrl, CFG.supabaseKey);
@@ -183,7 +185,102 @@ async function overpass(q, label) {
 const ROAD_W = { residential: 7, living_street: 7, unclassified: 6, tertiary: 5, service: 3, secondary: 4, pedestrian: 3, primary: 3, trunk: 2, motorway: 1, track: 2, footway: 1, path: 1 };
 const PLACE_W = { neighbourhood: 0.8, suburb: 0.85, quarter: 0.85, township: 0.9, locality: 1, village: 1, hamlet: 1, isolated_dwelling: 1.2, town: 1.4, city: 2.5 };
 
-async function analyseFresh(g) {
+
+// Read an area from OpenFreeMap's vector tiles (OpenStreetMap data, prepared daily and served from a CDN).
+// Fast and reliable; Overpass is only the backup.
+const ROAD_CLASS_W = { minor: 7, service: 3, tertiary: 5, secondary: 4, primary: 3, trunk: 2, motorway: 1, track: 2, path: 1, raceway: 0, busway: 2 };
+let tileTemplate = null;
+async function tileUrl() {
+  if (tileTemplate) return tileTemplate;
+  const tj = await (await fetch("https://tiles.openfreemap.org/planet")).json();
+  tileTemplate = tj.tiles[0];
+  return tileTemplate;
+}
+const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
+const lat2y = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+async function analyseFromTiles(g) {
+  const z = 14, tpl = await tileUrl();
+  const x0 = lon2x(g.west, z), x1 = lon2x(g.east, z), y0 = lat2y(g.north, z), y1 = lat2y(g.south, z);
+  const jobs = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push([x, y]);
+  if (jobs.length > 60) throw new Error("area too large for tiles");
+  setProgress(`First visit to this area: reading buildings and street names from the map (${jobs.length} map tiles)…`);
+  const { rows, cols, south, west, cell_lon: cl } = g;
+  const cos = Math.cos(g.lat * Math.PI / 180);
+  const idx = (la, lo) => { const r = Math.floor((la - south) / CELL), c = Math.floor((lo - west) / cl); return r < 0 || c < 0 || r >= rows || c >= cols ? -1 : r * cols + c; };
+  const n = new Int32Array(rows * cols); let buildings = 0;
+  const seenB = new Set(), streets = new Map(), streetPts = new Map(), hns = new Map(), places = []; let roads = 0;
+  const N = 2 ** z;
+  const toLL = (tx, ty, ext, p) => { const X = (tx + p.x / ext) / N, Y = (ty + p.y / ext) / N; return { lon: X * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180) / Math.PI }; };
+  let done = 0;
+  await Promise.all(jobs.map(async ([tx, ty]) => {
+    const res = await fetch(tpl.replace("{z}", z).replace("{x}", tx).replace("{y}", ty));
+    if (!res.ok) throw new Error(`map tile ${res.status}`);
+    const vt = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer())));
+    const L = vt.layers;
+    if (L.building) for (let i = 0; i < L.building.length; i++) {
+      const f = L.building.feature(i);
+      if (f.id && seenB.has(f.id)) continue;
+      const ring = f.loadGeometry()[0]; if (!ring?.length) continue;
+      let sx = 0, sy = 0; for (const p of ring) { sx += p.x; sy += p.y; }
+      const cx = sx / ring.length, cy = sy / ring.length;
+      if (cx < 0 || cy < 0 || cx >= f.extent || cy >= f.extent) continue; // the part of a building that sits in a neighbouring tile is counted there
+      if (f.id) seenB.add(f.id);
+      const ll = toLL(tx, ty, f.extent, { x: cx, y: cy }); const k = idx(ll.lat, ll.lon);
+      if (k >= 0) { n[k]++; buildings++; }
+    }
+    if (L.transportation_name) for (let i = 0; i < L.transportation_name.length; i++) {
+      const f = L.transportation_name.feature(i), name = f.properties.name; if (!name) continue;
+      roads++;
+      const w = ROAD_CLASS_W[f.properties.class] ?? 2;
+      for (const line of f.loadGeometry()) {
+        const seen = new Set();
+        for (let k = 0; k < line.length; k++) {
+          const pts = [line[k]];
+          if (k) { const a = line[k - 1], b = line[k]; const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 40); for (let s = 1; s < steps; s++) pts.push({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps }); }
+          for (const p of pts) {
+            if (p.x < 0 || p.y < 0 || p.x >= f.extent || p.y >= f.extent) continue;
+            const ll = toLL(tx, ty, f.extent, p), c = idx(ll.lat, ll.lon); if (c < 0) continue;
+            const m = streets.get(c) || new Map(); m.set(name, (m.get(name) || 0) + (seen.has(c) ? w * 0.15 : w)); streets.set(c, m); seen.add(c);
+            const sp = streetPts.get(c) || []; if (sp.length < 400) sp.push([ll.lat, ll.lon, name]); streetPts.set(c, sp);
+          }
+        }
+      }
+    }
+    if (L.place) for (let i = 0; i < L.place.length; i++) {
+      const f = L.place.feature(i), cls = f.properties.class; if (!PLACE_W[cls] || !f.properties.name) continue;
+      const p = f.loadGeometry()[0][0]; const ll = toLL(tx, ty, f.extent, p);
+      places.push({ name: f.properties["name:en"] || f.properties.name, kind: cls, lat: ll.lat, lon: ll.lon });
+    }
+    if (L.housenumber) for (let i = 0; i < L.housenumber.length; i++) {
+      const f = L.housenumber.feature(i), hn = f.properties.housenumber; if (!hn) continue;
+      const p = f.loadGeometry()[0][0]; if (p.x < 0 || p.y < 0 || p.x >= f.extent || p.y >= f.extent) continue;
+      const ll = toLL(tx, ty, f.extent, p), c = idx(ll.lat, ll.lon); if (c < 0) continue;
+      const r = Math.floor(c / cols), cc = c % cols, cLa = south + (r + 0.5) * CELL, cLo = west + (cc + 0.5) * cl;
+      const d = (ll.lat - cLa) ** 2 + ((ll.lon - cLo) * cos) ** 2, cur = hns.get(c);
+      if (!cur || d < cur.d) hns.set(c, { hn, lat: ll.lat, lon: ll.lon, d });
+    }
+    done++; setProgress(`First visit to this area: reading buildings and street names from the map (${done} of ${jobs.length} tiles)…`);
+  }));
+  const uniqPlaces = [...new Map(places.map((p) => [`${p.name}|${p.lat.toFixed(3)}`, p])).values()];
+  const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of uniqPlaces) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
+  // a house number gets a street only when a named street runs within about 60 m of it
+  const addrFor = (c) => {
+    const h = hns.get(c); if (!h) return null;
+    let best = null, bd = Infinity;
+    for (const [la, lo, name] of streetPts.get(c) || []) { const d = Math.hypot(la - h.lat, (lo - h.lon) * cos) * 111320; if (d < bd) { bd = d; best = name; } }
+    return best && bd < 60 ? `${h.hn} ${best}` : null;
+  };
+  const cells = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c; if (!n[i]) continue;
+    const sm = streets.get(i);
+    cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrFor(i) });
+  }
+  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "OpenFreeMap vector tiles (OpenStreetMap data)", cells };
+}
+
+async function analyseOverpass(g) {
   const bb = `${g.south},${g.west},${g.north},${g.east}`, pad = 0.02;
   const bbWide = `${g.south - pad},${g.west - pad},${g.north + pad},${g.east + pad}`;
   setProgress("First visit to this area: counting buildings and reading street names from OpenStreetMap. This can take up to a minute.");
@@ -224,7 +321,7 @@ async function analyseFresh(g) {
     const sm = streets.get(i);
     cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrs.get(i)?.t ?? null });
   }
-  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), cells };
+  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "Overpass API (OpenStreetMap data)", cells };
 }
 async function getArea(lat, lon, r) {
   const g = areaGrid(lat, lon, r);
@@ -235,7 +332,8 @@ async function getArea(lat, lon, r) {
   let a = hit && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
   if (!a) {
     try {
-      a = await analyseFresh(g);
+      try { a = await analyseFromTiles(g); }
+      catch (e1) { console.warn("tiles failed, trying Overpass", e1); a = await analyseOverpass(g); }
       sb.rpc("gt_save_area", { p_key: a.key, p_data: a }).then(() => {}, () => {});
     } catch (e) {
       // This browser could not reach OpenStreetMap: ask GridTrace's cloud to read the area instead (up to 4 km across).

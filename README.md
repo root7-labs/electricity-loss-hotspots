@@ -12,7 +12,7 @@ A Root 7 demo that helps municipal electricity and revenue teams find where in a
 |---|---|---|
 | Municipal electricity billed and bulk purchases | Real | National Treasury terms: reuse allowed with credit and date; no endorsement implied |
 | Buildings in the pilot area | Real | © OpenStreetMap contributors, ODbL |
-| Base map | Real | OpenFreeMap, © OpenStreetMap contributors |
+| Base map | Real | OpenFreeMap vector tiles; OpenStreetMap raster tiles as a 2D fallback on computers without WebGL (light use under the OSM tile policy). © OpenStreetMap contributors |
 | Night-time lights | Real | NASA Black Marble via NASA GIBS |
 | Billing by area, inspection jobs | **Sample** | Made up for the demo; hotspots say nothing about the pilot town |
 

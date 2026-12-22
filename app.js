@@ -17,7 +17,7 @@ const fyLabel = (y) => `${y - 1}/${String(y).slice(2)}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
-const state = { finance: [], pilot: null, cells: [], hot: [], inspections: [], local: JSON.parse(localStorage.getItem("elh_jobs") || "[]"), map: null, selected: null };
+const state = { finance: [], pilot: null, cells: [], hot: [], inspections: [], local: JSON.parse(localStorage.getItem("elh_jobs") || "[]"), map: null, mapKind: null, selected: null };
 
 // ---------- tabs ----------
 function showTab(name) {
@@ -151,23 +151,46 @@ function renderPilotSide() {
   document.querySelectorAll("#hot-list li").forEach((li) => li.addEventListener("click", () => selectCell(li.dataset.cell, true)));
 }
 
+function hasWebGL() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
+}
+const GIBS_LIGHTS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png";
+const ATTRIB = "Buildings © OpenStreetMap contributors (ODbL) · Night lights: NASA Black Marble (GIBS)";
+
 async function initMap() {
-  if (state.map) { state.map.resize(); return; }
+  if (state.map) { if (state.mapKind === "gl") state.map.resize(); else state.map.invalidateSize(); return; }
   renderPilotSide();
+  let ok = false;
+  if (window.maplibregl && hasWebGL()) {
+    try { await initGL(); ok = true; } catch (e) {
+      console.warn("WebGL map failed, using the 2D map", e);
+      try { state.map?.remove(); } catch {}
+      $("#map").innerHTML = ""; $("#map").className = ""; state.map = null;
+    }
+  }
+  if (!ok) initLeaflet();
+  $("#lyr-grid").addEventListener("change", (e) => setLayer("grid", e.target.checked));
+  $("#lyr-lights").addEventListener("change", (e) => setLayer("lights", e.target.checked));
+}
+
+async function initGL() {
   const p = state.pilot;
   let style = "https://tiles.openfreemap.org/styles/dark";
   try { const r = await fetch(style, { method: "HEAD" }); if (!r.ok) style = "https://tiles.openfreemap.org/styles/positron"; } catch { style = "https://tiles.openfreemap.org/styles/positron"; }
   const map = new maplibregl.Map({
     container: "map", style,
     bounds: [[+p.west, +p.south], [+p.east, +p.north]], fitBoundsOptions: { padding: 30 },
-    attributionControl: { compact: false, customAttribution: "Buildings © OpenStreetMap contributors (ODbL) · Night lights: NASA Black Marble (GIBS)" },
+    attributionControl: { compact: false, customAttribution: ATTRIB },
   });
-  state.map = map;
+  state.map = map; state.mapKind = "gl";
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+  const loaded = new Promise((res, rej) => {
+    map.once("load", res);
+    setTimeout(() => rej(new Error("map did not load in 10 s")), 10000);
+  });
   map.on("load", () => {
-    map.addSource("lights", { type: "raster", tileSize: 256, maxzoom: 8,
-      tiles: ["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png"] });
-    map.addLayer({ id: "lights", type: "raster", source: "lights", paint: { "raster-opacity": 0.75 }, layout: { visibility: "none" } });
+    map.addSource("lights", { type: "raster", tileSize: 256, maxzoom: 8, tiles: [GIBS_LIGHTS] });
+    map.addLayer({ id: "lights", type: "raster", source: "lights", paint: { "raster-opacity": 0.75 }, layout: { visibility: $("#lyr-lights").checked ? "visible" : "none" } });
     map.addSource("cells", { type: "geojson", data: cellsGeoJSON() });
     map.addLayer({ id: "cells-fill", type: "fill", source: "cells", paint: {
       "fill-color": gapColor,
@@ -180,19 +203,72 @@ async function initMap() {
     map.on("mouseleave", "cells-fill", () => (map.getCanvas().style.cursor = ""));
     document.body.dataset.mapReady = "1";
   });
-  $("#lyr-grid").addEventListener("change", (e) => ["cells-fill", "cells-line"].forEach((l) => map.setLayoutProperty(l, "visibility", e.target.checked ? "visible" : "none")));
-  $("#lyr-lights").addEventListener("change", (e) => map.setLayoutProperty("lights", "visibility", e.target.checked ? "visible" : "none"));
+  await loaded;
+}
+
+// 2D map for computers without WebGL (older office PCs, some remote desktops)
+const STOPS = [[0, "#2c4a43"], [12, "#3f6f5f"], [25, "#f2b45a"], [50, "#e8603c"]];
+function gapHex(v) {
+  v = Math.max(0, +v || 0);
+  if (v >= 50) return STOPS[3][1];
+  let i = 0; while (i < STOPS.length - 2 && v > STOPS[i + 1][0]) i++;
+  const [a, ca] = STOPS[i], [b, cb] = STOPS[i + 1], t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  const h = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+  const x = h(ca), y = h(cb);
+  return "#" + x.map((n, k) => Math.round(n + (y[k] - n) * t).toString(16).padStart(2, "0")).join("");
+}
+const fillOp = (n) => (n <= 1 ? 0.25 : n <= 20 ? 0.25 + (n - 1) / 19 * 0.35 : n <= 80 ? 0.6 + (n - 20) / 60 * 0.15 : 0.75);
+function initLeaflet() {
+  const p = state.pilot;
+  const map = L.map("map", { zoomControl: false, attributionControl: true, preferCanvas: false });
+  state.map = map; state.mapKind = "leaflet"; state.cellLayers = new Map();
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: "base-dark",
+    attribution: "Map © OpenStreetMap contributors" }).addTo(map);
+  state.lightsLayer = L.tileLayer(GIBS_LIGHTS, { maxNativeZoom: 8, maxZoom: 19, opacity: 0.75, attribution: "Night lights: NASA Black Marble (GIBS)" });
+  if ($("#lyr-lights").checked) state.lightsLayer.addTo(map);
+  state.gridLayer = L.geoJSON(cellsGeoJSON(), {
+    style: (f) => ({ fillColor: gapHex(f.properties.gap_pct), fillOpacity: fillOp(f.properties.buildings), color: "rgba(236,232,223,0.12)", weight: 0.5 }),
+    onEachFeature: (f, layer) => { state.cellLayers.set(f.properties.cell_id, layer); layer.on("click", () => selectCell(f.properties.cell_id, false)); },
+  }).addTo(map);
+  map.fitBounds([[+p.south, +p.west], [+p.north, +p.east]], { padding: [30, 30] });
+  document.body.dataset.mapReady = "1";
+}
+
+function setLayer(which, on) {
+  const map = state.map; if (!map) return;
+  if (state.mapKind === "gl") {
+    if (!map.getLayer("cells-fill")) return;
+    (which === "grid" ? ["cells-fill", "cells-line"] : ["lights"]).forEach((l) => map.setLayoutProperty(l, "visibility", on ? "visible" : "none"));
+  } else {
+    const layer = which === "grid" ? state.gridLayer : state.lightsLayer;
+    if (on) layer.addTo(map); else map.removeLayer(layer);
+    if (which === "lights" && on && map.hasLayer(state.gridLayer)) state.gridLayer.bringToFront();
+  }
+}
+
+function highlightCell(c, fly) {
+  const map = state.map;
+  const center = [(+c.west + +c.east) / 2, (+c.south + +c.north) / 2];
+  if (state.mapKind === "gl") {
+    if (state.selected != null) map.setFeatureState({ source: "cells", id: state.selected }, { sel: false });
+    state.selected = c.row_i * 10000 + c.col_i;
+    map.setFeatureState({ source: "cells", id: state.selected }, { sel: true });
+    if (fly) map.flyTo({ center, zoom: 15.2, speed: 0.9 });
+  } else {
+    if (state.selectedLayer) state.selectedLayer.setStyle({ color: "rgba(236,232,223,0.12)", weight: 0.5 });
+    const layer = state.cellLayers.get(c.cell_id);
+    if (layer) { layer.setStyle({ color: "#ece8df", weight: 2.5 }); layer.bringToFront(); state.selectedLayer = layer; }
+    if (fly) map.flyTo([center[1], center[0]], 15, { duration: 1 });
+  }
 }
 
 async function selectCell(cellId, fly) {
   const c = state.cells.find((x) => x.cell_id === cellId);
   if (!c || !state.map) return;
-  const map = state.map;
-  if (state.selected != null) map.setFeatureState({ source: "cells", id: state.selected }, { sel: false });
-  state.selected = c.row_i * 10000 + c.col_i;
-  map.setFeatureState({ source: "cells", id: state.selected }, { sel: true });
+  highlightCell(c, fly);
   document.querySelectorAll("#hot-list li").forEach((li) => li.classList.toggle("active", li.dataset.cell === cellId));
-  if (fly) map.flyTo({ center: [(+c.west + +c.east) / 2, (+c.south + +c.north) / 2], zoom: 15.2, speed: 0.9 });
   const { data: months } = await sb.from("elh_billing_sample").select("period,billed_kwh,accounts").eq("pilot_id", c.pilot_id).eq("cell_id", c.cell_id).order("period");
   const expMonth = c.building_count * state.pilot.kwh_per_building_month;
   const card = $("#cell-card");

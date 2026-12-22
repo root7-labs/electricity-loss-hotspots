@@ -146,3 +146,11 @@ table.src td { padding: 8px; border-bottom: 1px solid var(--line); vertical-alig
   .top { flex-wrap: wrap; }
   .tabs { margin-left: 0; }
 }
+
+/* 2D map fallback (no WebGL) */
+#map.leaflet-container { background: #0a0e10; font-family: "Public Sans", system-ui, sans-serif; }
+.base-dark { filter: invert(1) hue-rotate(180deg) brightness(0.62) contrast(1.05) saturate(0.25); }
+.leaflet-control-attribution { background: rgba(10, 14, 16, 0.8) !important; color: var(--muted) !important; }
+.leaflet-control-attribution a { color: var(--muted) !important; }
+.leaflet-bar a { background: #12181b; color: #ece8df; border-color: #263034; }
+.leaflet-bar a:hover { background: #1a2226; }

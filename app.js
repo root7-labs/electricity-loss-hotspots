@@ -209,6 +209,7 @@ async function analyseFromTiles(g) {
   const cos = Math.cos(g.lat * Math.PI / 180);
   const idx = (la, lo) => { const r = Math.floor((la - south) / CELL), c = Math.floor((lo - west) / cl); return r < 0 || c < 0 || r >= rows || c >= cols ? -1 : r * cols + c; };
   const n = new Int32Array(rows * cols); let buildings = 0;
+  const dbg = { tiles: 0, feats: 0, dupId: 0, outside: 0, noCell: 0, noRing: 0, layers: "" };
   const seenB = new Set(), streets = new Map(), streetPts = new Map(), hns = new Map(), places = []; let roads = 0;
   const N = 2 ** z;
   const toLL = (tx, ty, ext, p) => { const X = (tx + p.x / ext) / N, Y = (ty + p.y / ext) / N; return { lon: X * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180) / Math.PI }; };
@@ -218,16 +219,17 @@ async function analyseFromTiles(g) {
     if (!res.ok) throw new Error(`map tile ${res.status}`);
     const vt = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer())));
     const L = vt.layers;
+    dbg.tiles++; if (!dbg.layers) dbg.layers = Object.keys(L).join(" ");
     if (L.building) for (let i = 0; i < L.building.length; i++) {
-      const f = L.building.feature(i);
-      if (f.id && seenB.has(f.id)) continue;
-      const ring = f.loadGeometry()[0]; if (!ring?.length) continue;
+      const f = L.building.feature(i); dbg.feats++;
+      if (f.id && seenB.has(f.id)) { dbg.dupId++; continue; }
+      const ring = f.loadGeometry()[0]; if (!ring?.length) { dbg.noRing++; continue; }
       let sx = 0, sy = 0; for (const p of ring) { sx += p.x; sy += p.y; }
       const cx = sx / ring.length, cy = sy / ring.length;
-      if (cx < 0 || cy < 0 || cx >= f.extent || cy >= f.extent) continue; // the part of a building that sits in a neighbouring tile is counted there
+      if (cx < 0 || cy < 0 || cx >= f.extent || cy >= f.extent) { dbg.outside++; continue; } // the part of a building that sits in a neighbouring tile is counted there
       if (f.id) seenB.add(f.id);
       const ll = toLL(tx, ty, f.extent, { x: cx, y: cy }); const k = idx(ll.lat, ll.lon);
-      if (k >= 0) { n[k]++; buildings++; }
+      if (k >= 0) { n[k]++; buildings++; } else dbg.noCell++;
     }
     if (L.transportation_name) for (let i = 0; i < L.transportation_name.length; i++) {
       const f = L.transportation_name.feature(i), name = f.properties.name; if (!name) continue;
@@ -262,6 +264,7 @@ async function analyseFromTiles(g) {
     }
     done++; setProgress(`First visit to this area: reading buildings and street names from the map (${done} of ${jobs.length} tiles)…`);
   }));
+  if (location.search.includes("gtdebug")) { window.__gtdbg = { ...dbg, x0, x1, y0, y1, tpl }; document.title = JSON.stringify(window.__gtdbg); }
   const uniqPlaces = [...new Map(places.map((p) => [`${p.name}|${p.lat.toFixed(3)}`, p])).values()];
   const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of uniqPlaces) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
   // a house number gets a street only when a named street runs within about 60 m of it
@@ -277,7 +280,7 @@ async function analyseFromTiles(g) {
     const sm = streets.get(i);
     cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrFor(i) });
   }
-  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "OpenFreeMap vector tiles (OpenStreetMap data)", cells };
+  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "OpenFreeMap vector tiles (OpenStreetMap data)", v: 2, cells };
 }
 
 async function analyseOverpass(g) {
@@ -321,15 +324,15 @@ async function analyseOverpass(g) {
     const sm = streets.get(i);
     cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrs.get(i)?.t ?? null });
   }
-  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "Overpass API (OpenStreetMap data)", cells };
+  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: "Overpass API (OpenStreetMap data)", v: 2, cells };
 }
 async function getArea(lat, lon, r) {
   const g = areaGrid(lat, lon, r);
-  const local = store.get("gt_area_cache", {});
+  const local = store.get("gt_area_cache2", {});
   if (local[g.key] && Date.now() - new Date(local[g.key].retrieved_at) < 30 * 864e5) return local[g.key];
   setProgress("Opening this area…");
   const { data: hit } = await sb.from("gt_areas").select("data,created_at").eq("key", g.key).maybeSingle();
-  let a = hit && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
+  let a = hit && hit.data?.v >= 2 && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
   if (!a) {
     try {
       try { a = await analyseFromTiles(g); }
@@ -345,7 +348,7 @@ async function getArea(lat, lon, r) {
     }
   }
   const keys = Object.keys(local); if (keys.length >= 6) delete local[keys[0]];
-  local[a.key] = a; store.set("gt_area_cache", local);
+  local[a.key] = a; store.set("gt_area_cache2", local);
   return a;
 }
 

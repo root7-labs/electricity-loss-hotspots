@@ -35,7 +35,7 @@ const state = {
   finance: [], area: null, areaName: "", cells: [], hot: [], billing: null,
   settings: Object.assign({ kwh: 300, tariff: 2.6 }, store.get("gt_settings", {})),
   jobs: store.get("gt_jobs", []),
-  map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: store.get("gt_base", "streets"),
+  map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: "streets",
 };
 
 // ---------- steps (the same step-by-step layout as the other Root 7 tools) ----------
@@ -740,7 +740,7 @@ async function initMap() {
   document.body.dataset.mapReady = "1";
   if (state.area) drawArea(true);
 }
-const fillOpacityExpr = () => ["*", state.opacity, ["interpolate", ["linear"], ["get", "n"], 1, 0.3, 20, 0.62, 80, 0.78]];
+const fillOpacityExpr = () => ["*", state.opacity, ["interpolate", ["linear"], ["get", "n"], 1, 0.45, 20, 0.7, 80, 0.82]];
 function addOverlaysGL() {
   const map = state.map;
   if (!map || map.getSource("cells")) return;
@@ -748,14 +748,14 @@ function addOverlaysGL() {
   map.addLayer({ id: "lights", type: "raster", source: "lights", paint: { "raster-opacity": 0.75 }, layout: { visibility: $("#lyr-lights").checked ? "visible" : "none" } });
   map.addSource("cells", { type: "geojson", data: cellsGeoJSON() });
   map.addLayer({ id: "cells-fill", type: "fill", source: "cells", paint: { "fill-color": gapColor, "fill-opacity": fillOpacityExpr() }, layout: { visibility: state.gridOn ? "visible" : "none" } });
-  map.addLayer({ id: "cells-line", type: "line", source: "cells", paint: { "line-color": "rgba(236,232,223,0.14)", "line-width": 0.5 }, layout: { visibility: state.gridOn ? "visible" : "none" } });
+  map.addLayer({ id: "cells-line", type: "line", source: "cells", paint: { "line-color": "rgba(12,16,22,0.22)", "line-width": 0.6 }, layout: { visibility: state.gridOn ? "visible" : "none" } });
   map.addSource("outline", { type: "geojson", data: areaOutline() });
   map.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#8ED8C2", "line-width": 1.4, "line-dasharray": [3, 2], "line-opacity": 0.8 } });
   map.addSource("sel", { type: "geojson", data: selGeoJSON() });
   map.addLayer({ id: "sel-line", type: "line", source: "sel", paint: { "line-color": selColor(), "line-width": 3 } });
 }
 async function initGL() {
-  const map = new maplibregl.Map({ container: "map", style: STYLES[state.base] || STYLES.dark, center: [DEFAULT_AREA.lon, DEFAULT_AREA.lat], zoom: 13, attributionControl: { compact: false, customAttribution: ATTRIB } });
+  const map = new maplibregl.Map({ container: "map", style: STYLES.streets, center: [DEFAULT_AREA.lon, DEFAULT_AREA.lat], zoom: 13, attributionControl: { compact: false, customAttribution: ATTRIB } });
   state.map = map; state.mapKind = "gl";
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
   await new Promise((res, rej) => { map.once("load", res); setTimeout(() => rej(new Error("map did not load in 10 s")), 10000); });
@@ -765,6 +765,17 @@ async function initGL() {
   map.on("mouseenter", "cells-fill", () => (map.getCanvas().style.cursor = "pointer"));
   map.on("mouseleave", "cells-fill", () => (map.getCanvas().style.cursor = ""));
   map.on("moveend", offerCheckHere);
+  watchMapSize();
+}
+// The map can be set up while its step is hidden. When it becomes visible, resize it and fit the area.
+function watchMapSize() {
+  if (!window.ResizeObserver || state.sizeWatch) return;
+  state.sizeWatch = new ResizeObserver(() => {
+    const el = $("#map"); if (!mapReady() || !el.clientWidth || !el.clientHeight) return;
+    state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize();
+    if (state.needFit) drawArea(true);
+  });
+  state.sizeWatch.observe($("#map"));
 }
 
 // 2D map for computers without WebGL (older office PCs, some remote desktops)
@@ -776,22 +787,23 @@ function gapHex(v) {
   const h = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)); const x = h(ca), y = h(cb);
   return "#" + x.map((n, k) => Math.round(n + (y[k] - n) * t).toString(16).padStart(2, "0")).join("");
 }
-const fillOp = (n) => state.opacity * (n <= 1 ? 0.3 : n <= 20 ? 0.3 + (n - 1) / 19 * 0.32 : n <= 80 ? 0.62 + (n - 20) / 60 * 0.16 : 0.78);
+const fillOp = (n) => state.opacity * (n <= 1 ? 0.45 : n <= 20 ? 0.45 + (n - 1) / 19 * 0.25 : n <= 80 ? 0.7 + (n - 20) / 60 * 0.12 : 0.82);
 function initLeaflet() {
   const map = L.map("map", { zoomControl: false }).setView([DEFAULT_AREA.lat, DEFAULT_AREA.lon], 13);
   state.map = map; state.mapKind = "leaflet";
   L.control.zoom({ position: "bottomright" }).addTo(map);
   map.attributionControl.setPrefix(false);
-  state.baseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: state.base === "dark" ? "base-dark" : "base-streets", attribution: "Map © OpenStreetMap contributors" }).addTo(map);
+  state.baseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: "base-streets", attribution: "Map © OpenStreetMap contributors" }).addTo(map);
   state.lightsLayer = L.tileLayer(GIBS_LIGHTS, { maxNativeZoom: 8, maxZoom: 19, opacity: 0.75, attribution: "Night lights: NASA Black Marble (GIBS)" });
   map.on("moveend", offerCheckHere);
+  watchMapSize();
 }
 function drawLeafletCells() {
   const map = state.map;
   if (state.gridLayer) map.removeLayer(state.gridLayer);
   if (state.outlineLayer) map.removeLayer(state.outlineLayer);
   state.gridLayer = L.geoJSON(cellsGeoJSON(), {
-    style: (f) => ({ fillColor: gapHex(f.properties.gap), fillOpacity: fillOp(f.properties.n), color: "rgba(236,232,223,0.14)", weight: 0.5 }),
+    style: (f) => ({ fillColor: gapHex(f.properties.gap), fillOpacity: fillOp(f.properties.n), color: "rgba(12,16,22,0.22)", weight: 0.6 }),
     onEachFeature: (f, layer) => layer.on("click", () => selectCell(f.properties.id, false)),
   });
   if (state.gridOn) state.gridLayer.addTo(map);
@@ -820,7 +832,10 @@ function drawArea(fit) {
   updateMapData();
   const a = state.area;
   state.suppressOffer = true;
+  const el = $("#map");
+  if (fit && (!el.clientWidth || !el.clientHeight)) { state.needFit = true; fit = false; }
   if (fit) {
+    state.needFit = false;
     if (state.mapKind === "gl") state.map.fitBounds([[a.west, a.south], [a.east, a.north]], { padding: 30, duration: 600 });
     else state.map.fitBounds([[a.south, a.west], [a.north, a.east]], { padding: [30, 30] });
   }
@@ -868,7 +883,6 @@ function wireMapControls() {
   if (state.wired) return; state.wired = true;
   $("#toggle-grid").addEventListener("click", () => setGrid(!state.gridOn));
   $("#opacity").addEventListener("input", (e) => setOpacity(+e.target.value / 100));
-  $$("[data-base]").forEach((x) => { x.setAttribute("aria-pressed", String(x.dataset.base === state.base)); x.addEventListener("click", () => setBase(x.dataset.base)); });
   $("#lyr-lights").addEventListener("change", (e) => setLights(e.target.checked));
   $("#check-here").addEventListener("click", () => { const c = state.map.getCenter(); $("#q").value = ""; openArea(c.lat, c.lng, +$("#q-radius").value, null); });
   document.addEventListener("keydown", (e) => { if (e.key && e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.target.closest("input, textarea, select")) setGrid(!state.gridOn); });

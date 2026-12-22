@@ -190,3 +190,6 @@
   .gt-legend{width:auto;right:56px;padding:.5rem .65rem;font-size:.74rem}
   .gt-mapwrap .gt-map{min-height:380px;height:62vh}
 }
+/* colour key sits under the map buttons, clear of the map credits at the bottom */
+.gt-legend{top:62px;bottom:auto}
+@media (max-width:560px){.gt-legend{top:52px;left:8px;right:auto;width:200px}}

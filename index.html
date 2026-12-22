@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/assets/steps.css?v=1">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/gridtrace.css?v=7">
+<link rel="stylesheet" href="/gridtrace.css?v=8">
 <script src="/assets/site.js" defer></script>
 <script src="/assets/scene.js" defer></script>
 </head>
@@ -147,10 +147,6 @@
           <div class="gt-tools" role="toolbar" aria-label="Map view">
             <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
             <label class="gt-range">Colour strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Colour strength"></label>
-            <div class="gt-seg" role="group" aria-label="Background map">
-              <button class="pd-btn gt-tool" type="button" data-base="streets">Street map</button>
-              <button class="pd-btn gt-tool" type="button" data-base="dark">Dark map</button>
-            </div>
           </div>
           <button class="btn btn-primary gt-check" id="check-here" type="button" hidden>Check this area</button>
           <div class="gt-legend" id="legend" aria-label="Colour key">
@@ -316,6 +312,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=20"></script>
+<script type="module" src="/app.js?v=21"></script>
 </body>
 </html>

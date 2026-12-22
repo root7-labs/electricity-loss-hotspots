@@ -476,7 +476,6 @@ function placeName(c) {
 const gridRef = (c) => `${String.fromCharCode(65 + (c.r % 26))}${c.r >= 26 ? Math.floor(c.r / 26) : ""}-${c.c + 1}`;
 const gps = (c) => `${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`;
 const gmaps = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
-const osmLink = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=18/${lat.toFixed(6)}/${lon.toFixed(6)}`;
 function setProgress(msg, bad = false) { const el = $("#area-status"); el.textContent = msg || ""; el.classList.toggle("bad", bad); }
 
 async function openArea(lat, lon, r, name, scroll = true) {
@@ -912,7 +911,7 @@ function selectCell(id, fly) {
       <p><b>GPS point at the centre:</b> ${gps(c)} <button class="ml-copy" type="button" data-copy="${gps(c)}">Copy</button></p>
       ${c.ad ? `<p><b>Nearest house number on the map:</b> ${esc(c.ad)}</p>` : ""}
       ${c.st.length ? `<p><b>Streets in this block:</b> ${esc(c.st.join(", "))}</p>` : `<p>No street names are mapped in this block, so use the GPS point.</p>`}
-      <div class="pd-btns"><a class="btn btn-primary" href="${gmaps(c.lat, c.lon)}" target="_blank" rel="noopener">Directions in Google Maps</a><a class="pd-btn gt-dark" href="${osmLink(c.lat, c.lon)}" target="_blank" rel="noopener">Open in OpenStreetMap</a></div>
+      <div class="pd-btns"><a class="btn btn-primary" href="${gmaps(c.lat, c.lon)}" target="_blank" rel="noopener">Directions in Google Maps</a></div>
     </div>
     <div class="ml-fact"><span class="ml-txt">Money at stake a year</span><span class="ml-num">${fmtR(c.gapR)}</span></div>
     <div class="ml-fact"><span class="ml-txt">Expected electricity not billed</span><span class="ml-num">${Math.round(c.gapPct)}<small>%</small></span></div>

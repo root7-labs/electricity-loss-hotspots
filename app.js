@@ -264,7 +264,7 @@ async function analyseFromTiles(g) {
     }
     done++; setProgress(`First visit to this area: reading buildings and street names from the map (${done} of ${jobs.length} tiles)…`);
   }));
-  if (location.search.includes("gtdebug")) { window.__gtdbg = { ...dbg, x0, x1, y0, y1, tpl }; document.title = JSON.stringify(window.__gtdbg); }
+  if (location.search.includes("gtdebug")) { window.__gtdbg = { ...dbg, x0, x1, y0, y1, tpl }; const pre = document.createElement("pre"); pre.id = "gtdbg"; pre.style.cssText = "position:fixed;top:0;left:0;z-index:9999;background:#fff;color:#000;font:12px monospace;padding:6px;white-space:pre-wrap;max-width:100vw"; pre.textContent = JSON.stringify(window.__gtdbg, null, 1); document.body.append(pre); }
   const uniqPlaces = [...new Map(places.map((p) => [`${p.name}|${p.lat.toFixed(3)}`, p])).values()];
   const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of uniqPlaces) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
   // a house number gets a street only when a named street runs within about 60 m of it

@@ -51,7 +51,7 @@ function go(tab, scroll = false) {
   TABS.forEach((t) => { $("#t-" + t).hidden = t !== tab; });
   $$("#tabs [data-tab]").forEach((b) => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (tab !== "map") { const card = $("#cell-card"); if (card && !card.hidden && window.innerWidth <= 1000) hideCard(); }
-  if (tab === "map") setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); if (!state.selectedId) drawArea(true); } }, 60);
+  if (tab === "map") setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); scheduleView(); } }, 60);
   if (scroll) { const k = $("#area-kpis"), top = Math.round(k.getBoundingClientRect().bottom + scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 72)); if (scrollY > top + 4) scrollTo({ top, behavior: "smooth" }); }
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab, true); });
@@ -106,7 +106,7 @@ function initSearch() {
   document.addEventListener("click", (e) => { if (!e.target.closest(".gt-search")) list.hidden = true; });
   const tries = [["Kroonstad", -27.6505, 27.2340], ["Soshanguve", -25.5260, 28.1000], ["Mthatha", -31.5890, 28.7840], ["Upington", -28.4480, 21.2560], ["Stellenbosch", -33.9350, 18.8600]];
   $("#try").innerHTML = "Try " + tries.map(([n], i) => `<button type="button" data-try="${i}">${n}</button>`).join("");
-  $$("[data-try]").forEach((b) => b.addEventListener("click", () => { const [n, la, lo] = tries[+b.dataset.try]; $("#q").value = n; openArea(la, lo, +$("#q-radius").value, n); }));
+  $$("[data-try]").forEach((b) => b.addEventListener("click", () => { const [n, la, lo] = tries[+b.dataset.try]; $("#q").value = n; flyToPlace(la, lo, n); }));
 }
 async function searchPlaces(v, includeStreets = false) {
   const seq = ++searchSeq, list = $("#q-results");
@@ -119,12 +119,12 @@ async function searchPlaces(v, includeStreets = false) {
     list.innerHTML = items.map((it, i) => `<li role="option" data-i="${i}" tabindex="-1">${esc(it.name)}<span>${esc(it.sub)}</span></li>`).join("")
       + (includeStreets ? "" : `<li role="option" class="gt-more" data-streets tabindex="-1">Look for “${esc(v)}” as a street or address</li>`)
       + (note ? `<li class="ml-none">${note}</li>` : "")
-      + (!items.length && includeStreets && !note ? `<li class="ml-none">No match. Try a town or suburb, or move the map and press “Check this area”.</li>` : "");
+      + (!items.length && includeStreets && !note ? `<li class="ml-none">No match. Try a town or suburb, or move the map to the place.</li>` : "");
     $$("li[data-i]", list).forEach((b) => b.addEventListener("click", () => pick(items[+b.dataset.i])));
     const more = $("li[data-streets]", list);
     if (more) more.addEventListener("click", (e) => { e.stopPropagation(); searchPlaces(v, true); });
   };
-  const pick = (it) => { list.hidden = true; $("#q").setAttribute("aria-expanded", "false"); $("#q").value = it.name; openArea(it.lat, it.lon, +$("#q-radius").value, it.name); };
+  const pick = (it) => { list.hidden = true; $("#q").setAttribute("aria-expanded", "false"); $("#q").value = it.name; flyToPlace(+it.lat, +it.lon, it.name); };
   render(includeStreets ? "Searching streets…" : "");
   if (!includeStreets) return;
   try {
@@ -149,38 +149,19 @@ async function searchPlaces(v, includeStreets = false) {
   } catch { render("The street search is unavailable just now. Towns and suburbs still work."); }
 }
 
-// ---------- 2. locate: area analysis ----------
-function areaGrid(latIn, lonIn, rIn) {
-  const r = Math.min(3, Math.max(0.5, Math.round(rIn * 2) / 2));
-  const lat = Math.round(latIn / CELL) * CELL, lon = Math.round(lonIn / CELL) * CELL;
-  const cos = Math.cos(lat * Math.PI / 180);
-  const cellLon = +(CELL / cos * 0.9).toFixed(7);
-  const nRow = Math.round((r / 110.57) / CELL), nCol = Math.round((r / (111.32 * cos)) / cellLon);
-  return {
-    key: `${lat.toFixed(4)},${lon.toFixed(4)},${r}`, lat: +lat.toFixed(4), lon: +lon.toFixed(4), radius_km: r, cell_lat: CELL, cell_lon: cellLon,
-    south: +(lat - nRow * CELL).toFixed(6), north: +(lat + nRow * CELL).toFixed(6),
-    west: +(lon - nCol * cellLon).toFixed(6), east: +(lon + nCol * cellLon).toFixed(6), rows: nRow * 2, cols: nCol * 2,
-  };
-}
-async function overpass(q, label) {
-  let last = "";
-  for (const ep of OVERPASS) {
-    try {
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
-      const res = await fetch(ep, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q), signal: ctl.signal }).finally(() => clearTimeout(timer));
-      if (res.ok) { const j = await res.json(); if (Array.isArray(j.elements) && !j.remark) return j.elements; }
-      last = `${res.status}`;
-    } catch { last = "no answer"; }
-    setProgress(`${label}: trying another OpenStreetMap server…`);
-  }
-  throw new Error(`The OpenStreetMap servers are busy (${last})`);
-}
-const ROAD_W = { residential: 7, living_street: 7, unclassified: 6, tertiary: 5, service: 3, secondary: 4, pedestrian: 3, primary: 3, trunk: 2, motorway: 1, track: 2, footway: 1, path: 1 };
+// ---------- 2. hotspots: one fixed grid of blocks for all of South Africa ----------
+// Every block has a fixed place on this grid, so it keeps its boundaries, figures and crew check-off
+// wherever the map is moved. Blocks load for whatever part of the map is on screen.
+const G = { S: SA.s, W: SA.w, DLAT: 0.0025, DLON: 0.0028 };   // about 280 m north to south, 250 to 290 m across
+const rcOf = (lat, lon) => [Math.floor((lat - G.S) / G.DLAT), Math.floor((lon - G.W) / G.DLON)];
+const idOf = (r, c) => `b${r}_${c}`;
+const idAt = (lat, lon) => idOf(...rcOf(lat, lon));
+const rcFromId = (id) => { const m = /^b(\d+)_(\d+)$/.exec(id || ""); return m ? [+m[1], +m[2]] : null; };
+// Jobs and visits saved before the fixed grid carry an older block id: place them by their saved GPS point.
+const normId = (id, lat, lon) => (rcFromId(id) || !(isFinite(+lat) && isFinite(+lon)) || lat === null ? id : idAt(+lat, +lon));
+const FINE_Z = 13, MIN_Z = 11;   // blocks from zoom 13; larger squares from 11; nothing further out
+
 const PLACE_W = { neighbourhood: 0.8, suburb: 0.85, quarter: 0.85, township: 0.9, locality: 1, village: 1, hamlet: 1, isolated_dwelling: 1.2, town: 1.4, city: 2.5 };
-
-
-// Read an area from OpenFreeMap's vector tiles (OpenStreetMap data, prepared daily and served from a CDN).
-// Fast and reliable; Overpass is only the backup.
 const ROAD_CLASS_W = { minor: 7, service: 3, tertiary: 5, secondary: 4, primary: 3, trunk: 2, motorway: 1, track: 2, path: 1, raceway: 0, busway: 2 };
 let tileTemplate = null;
 async function tileUrl() {
@@ -191,317 +172,308 @@ async function tileUrl() {
 }
 const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 const lat2y = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
-// Building counts for all of South Africa from Overture Maps (OpenStreetMap, Microsoft and Google outlines, ODbL),
-// pre-counted into 100 m squares and served as small files under /b/. Returns counts per block, or null if unreachable.
-const OV = { W: 16.3, S: -35.2, STEP: 0.001, T: 250 };
-async function overtureCounts(g) {
-  const tw = OV.T * OV.STEP, arr = new Float64Array(g.rows * g.cols);
-  const x0 = Math.floor((g.west - OV.W) / tw), x1 = Math.floor((g.east - OV.W) / tw), y0 = Math.floor((g.south - OV.S) / tw), y1 = Math.floor((g.north - OV.S) / tw);
-  const jobs = []; let ok = 0;
-  for (let tx = x0; tx <= x1; tx++) for (let ty = y0; ty <= y1; ty++) jobs.push((async () => {
-    const res = await fetch(`${window.ELH_CONFIG?.tileBase || "/b/"}${tx}_${ty}.bin`);
-    if (res.status === 404) { ok++; return; }
-    if (!res.ok) return;
-    ok++;
-    const dv = new DataView(await res.arrayBuffer());
-    for (let o = 0; o + 4 <= dv.byteLength; o += 4) {
-      const lon = OV.W + (tx * OV.T + dv.getUint8(o) + 0.5) * OV.STEP, lat = OV.S + (ty * OV.T + dv.getUint8(o + 1) + 0.5) * OV.STEP;
-      const r = Math.floor((lat - g.south) / g.cell_lat), c = Math.floor((lon - g.west) / g.cell_lon);
-      if (r >= 0 && c >= 0 && r < g.rows && c < g.cols) arr[r * g.cols + c] += dv.getUint16(o + 2, true);
-    }
-  })().catch(() => {}));
-  await Promise.all(jobs);
-  return ok === jobs.length && jobs.length ? arr : null;
-}
-function useOverture(n, ov) { if (!ov) return null; let t = 0; for (let i = 0; i < n.length; i++) { n[i] = ov[i]; t += ov[i]; } return t; }
+const z14Key = (lat, lon) => `${lon2x(lon, 14)}_${lat2y(lat, 14)}`;
 
-async function analyseFromTiles(g) {
-  const ovP = overtureCounts(g);
-  const z = 14, tpl = await tileUrl();
-  const x0 = lon2x(g.west, z), x1 = lon2x(g.east, z), y0 = lat2y(g.north, z), y1 = lat2y(g.south, z);
-  const jobs = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push([x, y]);
-  if (jobs.length > 60) throw new Error("area too large for tiles");
-  setProgress(`First visit to this area: reading buildings and street names from the map (${jobs.length} map tiles)…`);
-  const { rows, cols, south, west, cell_lon: cl } = g;
-  const cos = Math.cos(g.lat * Math.PI / 180);
-  const idx = (la, lo) => { const r = Math.floor((la - south) / CELL), c = Math.floor((lo - west) / cl); return r < 0 || c < 0 || r >= rows || c >= cols ? -1 : r * cols + c; };
-  const n = new Int32Array(rows * cols); let buildings = 0;
-  const dbg = { tiles: 0, feats: 0, dupId: 0, outside: 0, noCell: 0, noRing: 0, layers: "" };
-  const streets = new Map(), streetPts = new Map(), hns = new Map(), places = []; let roads = 0;
-  const N = 2 ** z;
-  const toLL = (tx, ty, ext, p) => { const X = (tx + p.x / ext) / N, Y = (ty + p.y / ext) / N; return { lon: X * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180) / Math.PI }; };
-  let done = 0;
-  await Promise.all(jobs.map(async ([tx, ty]) => {
-    const res = await fetch(tpl.replace("{z}", z).replace("{x}", tx).replace("{y}", ty));
-    if (!res.ok) throw new Error(`map tile ${res.status}`);
-    const vt = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer())));
-    const L = vt.layers;
-    dbg.tiles++; if (!dbg.layers) dbg.layers = Object.keys(L).join(" ");
-    // A tile feature can hold many buildings (outer rings) with their courtyards (inner rings): count each outer ring.
-    if (L.building) for (let i = 0; i < L.building.length; i++) {
-      const f = L.building.feature(i); dbg.feats++;
-      for (const ring of f.loadGeometry()) {
-        if (ring.length < 3) { dbg.noRing++; continue; }
-        let area = 0, sx = 0, sy = 0;
-        for (let k = 0, m = ring.length - 1; k < ring.length; m = k++) { area += ring[m].x * ring[k].y - ring[k].x * ring[m].y; sx += ring[k].x; sy += ring[k].y; }
-        if (area <= 0) continue; // a hole, not a building
-        const cx = sx / ring.length, cy = sy / ring.length;
-        if (cx < 0 || cy < 0 || cx >= f.extent || cy >= f.extent) { dbg.outside++; continue; } // counted in the neighbouring tile
-        const ll = toLL(tx, ty, f.extent, { x: cx, y: cy }); const k = idx(ll.lat, ll.lon);
-        if (k >= 0) { n[k]++; buildings++; } else dbg.noCell++;
+const data = {
+  counts: new Map(),      // block id -> buildings
+  ovTiles: new Map(), ovDone: new Set(),
+  nameTiles: new Map(), named: new Set(), nameVer: 0,
+  streets: new Map(), streetPts: new Map(), hns: new Map(), places: new Map(),
+  calc: new Map(),        // block id -> worked-out block; cleared when billing or settings change
+};
+
+// Building counts for all of South Africa from Overture Maps (OpenStreetMap, Microsoft and Google outlines, ODbL),
+// pre-counted into 100 m squares and served as small files under /b/, one file per quarter degree.
+const OV = { W: 16.3, S: -35.2, STEP: 0.001, T: 250 };
+function ovRange(b) {
+  const tw = OV.T * OV.STEP;
+  return { x0: Math.floor((b.w - OV.W) / tw), x1: Math.floor((b.e - OV.W) / tw), y0: Math.floor((b.s - OV.S) / tw), y1: Math.floor((b.n - OV.S) / tw) };
+}
+function loadOvTile(tx, ty) {
+  const k = `${tx}_${ty}`;
+  if (!data.ovTiles.has(k)) data.ovTiles.set(k, (async () => {
+    const res = await fetch(`${window.ELH_CONFIG?.tileBase || "/b/"}${k}.bin`);
+    if (res.status !== 404) {
+      if (!res.ok) throw new Error(`building data ${res.status}`);
+      const dv = new DataView(await res.arrayBuffer());
+      for (let o = 0; o + 4 <= dv.byteLength; o += 4) {
+        const lon = OV.W + (tx * OV.T + dv.getUint8(o) + 0.5) * OV.STEP, lat = OV.S + (ty * OV.T + dv.getUint8(o + 1) + 0.5) * OV.STEP;
+        const id = idAt(lat, lon);
+        data.counts.set(id, (data.counts.get(id) || 0) + dv.getUint16(o + 2, true));
+        data.calc.delete(id);
       }
     }
+    data.ovDone.add(k);
+  })().catch((e) => { data.ovTiles.delete(k); throw e; }));
+  return data.ovTiles.get(k);
+}
+
+// Street names, suburbs and house numbers from OpenFreeMap's vector tiles (OpenStreetMap data), one 2.4 km map tile at a time.
+function loadNameTile(x, y) {
+  const k = `${x}_${y}`;
+  if (!data.nameTiles.has(k)) data.nameTiles.set(k, (async () => {
+    const tpl = await tileUrl();
+    const res = await fetch(tpl.replace("{z}", 14).replace("{x}", x).replace("{y}", y));
+    if (!res.ok) throw new Error(`map tile ${res.status}`);
+    const L = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer()))).layers, N = 2 ** 14;
+    const toLL = (ext, p) => { const X = (x + p.x / ext) / N, Y = (y + p.y / ext) / N; return { lon: X * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180) / Math.PI }; };
+    const inside = (f, p) => p.x >= 0 && p.y >= 0 && p.x < f.extent && p.y < f.extent;
     if (L.transportation_name) for (let i = 0; i < L.transportation_name.length; i++) {
       const f = L.transportation_name.feature(i), name = f.properties.name; if (!name) continue;
-      roads++;
       const w = ROAD_CLASS_W[f.properties.class] ?? 2;
       for (const line of f.loadGeometry()) {
         const seen = new Set();
-        for (let k = 0; k < line.length; k++) {
-          const pts = [line[k]];
-          if (k) { const a = line[k - 1], b = line[k]; const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 40); for (let s = 1; s < steps; s++) pts.push({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps }); }
+        for (let j = 0; j < line.length; j++) {
+          const pts = [line[j]];
+          if (j) { const a = line[j - 1], b = line[j], steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 40); for (let s = 1; s < steps; s++) pts.push({ x: a.x + (b.x - a.x) * s / steps, y: a.y + (b.y - a.y) * s / steps }); }
           for (const p of pts) {
-            if (p.x < 0 || p.y < 0 || p.x >= f.extent || p.y >= f.extent) continue;
-            const ll = toLL(tx, ty, f.extent, p), c = idx(ll.lat, ll.lon); if (c < 0) continue;
-            const m = streets.get(c) || new Map(); m.set(name, (m.get(name) || 0) + (seen.has(c) ? w * 0.15 : w)); streets.set(c, m); seen.add(c);
-            const sp = streetPts.get(c) || []; if (sp.length < 400) sp.push([ll.lat, ll.lon, name]); streetPts.set(c, sp);
+            if (!inside(f, p)) continue;
+            const ll = toLL(f.extent, p), id = idAt(ll.lat, ll.lon);
+            const m = data.streets.get(id) || new Map(); m.set(name, (m.get(name) || 0) + (seen.has(id) ? w * 0.15 : w)); data.streets.set(id, m); seen.add(id);
+            const sp = data.streetPts.get(id) || []; if (sp.length < 400) sp.push([ll.lat, ll.lon, name]); data.streetPts.set(id, sp);
           }
         }
       }
     }
     if (L.place) for (let i = 0; i < L.place.length; i++) {
       const f = L.place.feature(i), cls = f.properties.class; if (!PLACE_W[cls] || !f.properties.name) continue;
-      const p = f.loadGeometry()[0][0]; const ll = toLL(tx, ty, f.extent, p);
-      places.push({ name: f.properties["name:en"] || f.properties.name, kind: cls, lat: ll.lat, lon: ll.lon });
+      const ll = toLL(f.extent, f.loadGeometry()[0][0]), name = f.properties["name:en"] || f.properties.name;
+      data.places.set(`${name}|${ll.lat.toFixed(3)}`, { name, kind: cls, lat: ll.lat, lon: ll.lon });
     }
     if (L.housenumber) for (let i = 0; i < L.housenumber.length; i++) {
       const f = L.housenumber.feature(i), hn = f.properties.housenumber; if (!hn) continue;
-      const p = f.loadGeometry()[0][0]; if (p.x < 0 || p.y < 0 || p.x >= f.extent || p.y >= f.extent) continue;
-      const ll = toLL(tx, ty, f.extent, p), c = idx(ll.lat, ll.lon); if (c < 0) continue;
-      const r = Math.floor(c / cols), cc = c % cols, cLa = south + (r + 0.5) * CELL, cLo = west + (cc + 0.5) * cl;
-      const d = (ll.lat - cLa) ** 2 + ((ll.lon - cLo) * cos) ** 2, cur = hns.get(c);
-      if (!cur || d < cur.d) hns.set(c, { hn, lat: ll.lat, lon: ll.lon, d });
+      const p = f.loadGeometry()[0][0]; if (!inside(f, p)) continue;
+      const ll = toLL(f.extent, p), id = idAt(ll.lat, ll.lon), [r, c] = rcFromId(id);
+      const cLa = G.S + (r + 0.5) * G.DLAT, cLo = G.W + (c + 0.5) * G.DLON, cos = Math.cos(cLa * Math.PI / 180);
+      const d = (ll.lat - cLa) ** 2 + ((ll.lon - cLo) * cos) ** 2, cur = data.hns.get(id);
+      if (!cur || d < cur.d) data.hns.set(id, { hn, lat: ll.lat, lon: ll.lon, d });
     }
-    done++; setProgress(`First visit to this area: reading buildings and street names from the map (${done} of ${jobs.length} tiles)…`);
-  }));
-  if (location.search.includes("gtdebug")) { window.__gtdbg = { ...dbg, x0, x1, y0, y1, tpl }; const pre = document.createElement("pre"); pre.id = "gtdbg"; pre.style.cssText = "position:fixed;top:0;left:0;z-index:9999;background:#fff;color:#000;font:12px monospace;padding:6px;white-space:pre-wrap;max-width:100vw"; pre.textContent = JSON.stringify(window.__gtdbg, null, 1); document.body.append(pre); }
-  const uniqPlaces = [...new Map(places.map((p) => [`${p.name}|${p.lat.toFixed(3)}`, p])).values()];
-  const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of uniqPlaces) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
-  // a house number gets a street only when a named street runs within about 60 m of it
-  const addrFor = (c) => {
-    const h = hns.get(c); if (!h) return null;
-    let best = null, bd = Infinity;
-    for (const [la, lo, name] of streetPts.get(c) || []) { const d = Math.hypot(la - h.lat, (lo - h.lon) * cos) * 111320; if (d < bd) { bd = d; best = name; } }
-    return best && bd < 60 ? `${h.hn} ${best}` : null;
-  };
-  const ov = await ovP, ovTotal = useOverture(n, ov); if (ovTotal != null) buildings = Math.round(ovTotal);
-  const cells = [];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const i = r * cols + c; if (!n[i]) continue;
-    const sm = streets.get(i);
-    cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrFor(i) });
-  }
-  return { ...g, buildings, named_roads: roads, places: uniqPlaces.length, addresses: hns.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: ov ? "Overture Maps buildings; streets from OpenFreeMap tiles (OpenStreetMap)" : "OpenFreeMap vector tiles (OpenStreetMap data)", bsrc: ov ? "overture" : "osm", v: 4, cells };
+    data.named.add(k); data.nameVer++;
+  })().catch((e) => { data.nameTiles.delete(k); throw e; }));
+  return data.nameTiles.get(k);
+}
+function nearestPlace(lat, lon) {
+  const cos = Math.cos(lat * Math.PI / 180); let best = null, bd = Infinity;
+  for (const p of data.places.values()) { const d = Math.hypot(lat - p.lat, (lon - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } }
+  return bd < 0.06 ? best : null;
+}
+// a house number gets a street only when a named street runs within about 60 m of it
+function addrFor(c) {
+  const h = data.hns.get(c.id); if (!h) return null;
+  const cos = Math.cos(c.lat * Math.PI / 180); let best = null, bd = Infinity;
+  for (const [la, lo, name] of data.streetPts.get(c.id) || []) { const d = Math.hypot(la - h.lat, (lo - h.lon) * cos) * 111320; if (d < bd) { bd = d; best = name; } }
+  return best && bd < 60 ? `${h.hn} ${best}` : null;
+}
+function withNames(c) {
+  if (!c || c._nv === data.nameVer) return c;
+  const sm = data.streets.get(c.id);
+  c.st = sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [];
+  c.pl = nearestPlace(c.lat, c.lon); c.ad = addrFor(c); c.named = data.named.has(z14Key(c.lat, c.lon));
+  c._nv = data.nameVer;
+  return c;
 }
 
-async function analyseOverpass(g) {
-  const ovP = overtureCounts(g);
-  const bb = `${g.south},${g.west},${g.north},${g.east}`, pad = 0.02;
-  const bbWide = `${g.south - pad},${g.west - pad},${g.north + pad},${g.east + pad}`;
-  setProgress("First visit to this area: counting buildings and reading street names from OpenStreetMap. This can take up to a minute.");
-  const qB = `[out:json][timeout:90];nwr["building"](${bb});out center qt;`;
-  const qS = `[out:json][timeout:90];way["highway"]["name"](${bb});out tags geom qt;nwr["place"]["name"](${bbWide});out center tags qt;nwr["addr:housenumber"]["addr:street"](${bb});out center tags qt;`;
-  const [els, els2] = await Promise.all([overpass(qB, "Buildings"), overpass(qS, "Street names")]);
-  setProgress("Working out the squares…");
-  const { rows, cols, south, west, cell_lon: cl } = g;
-  const cos = Math.cos(g.lat * Math.PI / 180);
-  const idx = (la, lo) => { const r = Math.floor((la - south) / CELL), c = Math.floor((lo - west) / cl); return r < 0 || c < 0 || r >= rows || c >= cols ? -1 : r * cols + c; };
-  const n = new Int32Array(rows * cols); let buildings = 0;
-  for (const el of els) { const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon; if (la == null) continue; const i = idx(la, lo); if (i >= 0) { n[i]++; buildings++; } }
-  const streets = new Map(), addrs = new Map(), places = []; let roads = 0;
-  for (const el of els2) {
-    const t = el.tags || {};
-    if (t.highway && el.geometry) {
-      roads++;
-      const w = ROAD_W[t.highway] ?? 2, gm = el.geometry, seen = new Set();
-      for (let k = 0; k < gm.length; k++) {
-        const pts = [gm[k]];
-        if (k) { const a = gm[k - 1], b = gm[k]; const steps = Math.ceil(Math.max(Math.abs(b.lat - a.lat) / CELL, Math.abs(b.lon - a.lon) / cl) * 3); for (let s = 1; s < steps; s++) pts.push({ lat: a.lat + (b.lat - a.lat) * s / steps, lon: a.lon + (b.lon - a.lon) * s / steps }); }
-        for (const p of pts) { const i = idx(p.lat, p.lon); if (i < 0) continue; const m = streets.get(i) || new Map(); m.set(t.name, (m.get(t.name) || 0) + (seen.has(i) ? w * 0.15 : w)); streets.set(i, m); seen.add(i); }
-      }
-    } else if (t.place && PLACE_W[t.place]) {
-      const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon; if (la != null) places.push({ name: t.name, kind: t.place, lat: la, lon: lo });
-    } else if (t["addr:housenumber"] && t["addr:street"]) {
-      const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon; if (la == null) continue;
-      const i = idx(la, lo); if (i < 0) continue;
-      const r = Math.floor(i / cols), c = i % cols, cLa = south + (r + 0.5) * CELL, cLo = west + (c + 0.5) * cl;
-      const d = (la - cLa) ** 2 + ((lo - cLo) * cos) ** 2, cur = addrs.get(i);
-      if (!cur || d < cur.d) addrs.set(i, { t: `${t["addr:housenumber"]} ${t["addr:street"]}`, d });
-    }
-  }
-  const nearest = (la, lo) => { let best = null, bd = Infinity; for (const p of places) { const d = Math.hypot(la - p.lat, (lo - p.lon) * cos) * (PLACE_W[p.kind] ?? 1); if (d < bd) { bd = d; best = p.name; } } return bd < 0.06 ? best : null; };
-  const ov = await ovP, ovTotal = useOverture(n, ov); if (ovTotal != null) buildings = Math.round(ovTotal);
-  const cells = [];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const i = r * cols + c; if (!n[i]) continue;
-    const sm = streets.get(i);
-    cells.push({ r, c, n: n[i], st: sm ? [...sm.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 4) : [], pl: nearest(south + (r + 0.5) * CELL, west + (c + 0.5) * cl), ad: addrs.get(i)?.t ?? null });
-  }
-  return { ...g, buildings, named_roads: roads, places: places.length, addresses: addrs.size, centre_place: nearest(g.lat, g.lon), retrieved_at: new Date().toISOString(), source: ov ? "Overture Maps buildings; streets from the Overpass API (OpenStreetMap)" : "Overpass API (OpenStreetMap data)", bsrc: ov ? "overture" : "osm", v: 4, cells };
-}
-async function getArea(lat, lon, r) {
-  const g = areaGrid(lat, lon, r);
-  const local = store.get("gt_area_cache4", {});
-  if (local[g.key] && Date.now() - new Date(local[g.key].retrieved_at) < 30 * 864e5) return local[g.key];
-  setProgress("Opening this area…");
-  const { data: hit } = await sb.from("gt_areas").select("data,created_at").eq("key", g.key).maybeSingle();
-  let a = hit && hit.data?.v >= 4 && Date.now() - new Date(hit.created_at) < 30 * 864e5 ? hit.data : null;
-  if (!a) {
-    try {
-      try { a = await analyseFromTiles(g); }
-      catch (e1) { console.warn("tiles failed, trying Overpass", e1); a = await analyseOverpass(g); }
-      sb.rpc("gt_save_area", { p_key: a.key, p_data: a }).then(() => {}, () => {});
-    } catch (e) {
-      // This browser could not reach OpenStreetMap: ask GridTrace's cloud to read the area instead (up to 4 km across).
-      setProgress("Reading this area through the GridTrace cloud instead. This can take up to two minutes…");
-      const res = await fetch(`${SEARCH_FN}?op=area&lat=${g.lat}&lon=${g.lon}&r=${Math.min(2, g.radius_km)}`);
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || !j.cells) throw new Error(res.status === 429 ? "GridTrace is busy reading other areas" : "OpenStreetMap could not be reached just now");
-      a = j;
-    }
-  }
-  const keys = Object.keys(local); if (keys.length >= 6) delete local[keys[0]];
-  local[a.key] = a; store.set("gt_area_cache4", local);
-  return a;
-}
-
-// Sample billing: made up per square so the tool can be shown before a municipality loads its own file.
+// Sample billing: made up per block so the tool can be shown before a municipality loads its own file.
 function hash01(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1e9) / 1e9; }
 const SEASON = { 6: 1.22, 7: 1.25, 8: 1.15, 12: 0.9, 1: 0.88 };
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ m: ((6 + i) % 12) + 1, label: "JASONDJFMAMJ"[i] }));
 const density = (n) => (n > 300 ? 0.5 : n > 150 ? 0.75 : 1);
+const coverKey = (lat, lon) => `${Math.floor(lat / 0.01)}_${Math.floor(lon / 0.01)}`;
 
-function computeCells() {
-  const a = state.area, { kwh, tariff } = state.settings;
-  const fileAgg = state.billing ? aggregateBilling(state.billing.points) : null;
-  state.cells = a.cells.map((c) => {
-    const id = `${a.key}|${c.r}|${c.c}`;
-    const south = a.south + c.r * a.cell_lat, west = a.west + c.c * a.cell_lon;
-    const expMonth = c.n * kwh * density(c.n), exp12 = expMonth * 12;
-    let accounts, billed12, months = null, flags = null;
-    if (fileAgg) {
-      const f = fileAgg.get(`${c.r}|${c.c}`) || { accounts: 0, kwh: 0 };
-      accounts = f.accounts; billed12 = f.kwh; months = f.months || null; flags = f;
-    } else {
-      const r1 = hash01(id + "a"), r2 = hash01(id + "b"), rh = hash01(id + "h");
-      const tier = c.n >= 12 && c.n <= 250 && rh < 0.14 ? 2 : rh < 0.3 ? 1 : 0;
-      const shareB = tier === 2 ? 0.30 + 0.35 * r1 : tier === 1 ? 0.70 + 0.12 * r1 : 0.88 + 0.09 * r1;
-      const shareA = tier === 2 ? 0.55 + 0.25 * r2 : tier === 1 ? 0.80 + 0.10 * r2 : 0.93 + 0.05 * r2;
-      accounts = Math.round(c.n * shareA);
-      months = MONTHS.map((mm, i) => expMonth * (SEASON[mm.m] ?? 1) * shareB * (0.97 + 0.06 * hash01(id + i)));
-      billed12 = months.reduce((s, v) => s + v, 0);
-    }
-    const gapK = Math.max(0, exp12 - billed12);
-    return {
-      id, r: c.r, c: c.c, n: c.n, st: c.st || [], pl: c.pl, ad: c.ad,
-      south, north: south + a.cell_lat, west, east: west + a.cell_lon,
-      lat: south + a.cell_lat / 2, lon: west + a.cell_lon / 2,
-      accounts, exp12, billed12, months, expMonth, zero: flags?.zero || 0, disc: flags?.disc || 0, est: flags?.est || 0,
-      gapPct: exp12 > 0 ? Math.max(0, 100 * (1 - billed12 / exp12)) : 0, gapK, gapR: gapK * tariff,
-    };
-  });
-  state.hot = state.cells.filter((c) => c.n >= 12 && c.gapPct >= 30).sort((x, y) => y.gapR - x.gapR);
+function calcCell(id) {
+  let c = data.calc.get(id); if (c) return c;
+  const n = data.counts.get(id), rc = rcFromId(id); if (!n || !rc) return null;
+  const [r, col] = rc, south = G.S + r * G.DLAT, west = G.W + col * G.DLON, lat = south + G.DLAT / 2, lon = west + G.DLON / 2;
+  const { kwh, tariff } = state.settings;
+  const expMonth = n * kwh * density(n), exp12 = expMonth * 12;
+  let accounts = 0, billed12 = 0, months = null, flags = null, nodata = false;
+  if (state.billing) {
+    const f = state.billing.agg.get(id);
+    if (f) { accounts = f.accounts; billed12 = f.kwh; months = f.months || null; flags = f; }
+    else if (!state.billing.cover.has(coverKey(lat, lon))) nodata = true;   // outside the file's area: no data, not a loss
+  } else {
+    const r1 = hash01(id + "a"), r2 = hash01(id + "b"), rh = hash01(id + "h");
+    const tier = n >= 12 && n <= 250 && rh < 0.14 ? 2 : rh < 0.3 ? 1 : 0;
+    const shareB = tier === 2 ? 0.30 + 0.35 * r1 : tier === 1 ? 0.70 + 0.12 * r1 : 0.88 + 0.09 * r1;
+    const shareA = tier === 2 ? 0.55 + 0.25 * r2 : tier === 1 ? 0.80 + 0.10 * r2 : 0.93 + 0.05 * r2;
+    accounts = Math.round(n * shareA);
+    months = MONTHS.map((mm, i) => expMonth * (SEASON[mm.m] ?? 1) * shareB * (0.97 + 0.06 * hash01(id + i)));
+    billed12 = months.reduce((s, v) => s + v, 0);
+  }
+  const gapK = nodata ? 0 : Math.max(0, exp12 - billed12);
+  c = {
+    id, r, c: col, n, south, north: south + G.DLAT, west, east: west + G.DLON, lat, lon,
+    accounts, exp12, billed12, months, expMonth, nodata, zero: flags?.zero || 0, disc: flags?.disc || 0, est: flags?.est || 0,
+    gapPct: nodata ? 0 : exp12 > 0 ? Math.max(0, 100 * (1 - billed12 / exp12)) : 0, gapK, gapR: gapK * tariff,
+    st: [], pl: null, ad: null, named: false, _nv: -1,
+  };
+  data.calc.set(id, c);
+  return c;
 }
+const isHot = (c) => !c.nodata && c.n >= 12 && c.gapPct >= 30;
+
 function aggregateBilling(points) {
-  const a = state.area, m = new Map(); let inA = 0;
+  const agg = new Map(), cover = new Set();
   for (const p of points) {
-    const r = Math.floor((p.lat - a.south) / a.cell_lat), c = Math.floor((p.lon - a.west) / a.cell_lon);
-    if (r < 0 || c < 0 || r >= a.rows || c >= a.cols) continue;
-    inA++;
-    const k = `${r}|${c}`, cur = m.get(k) || { accounts: 0, kwh: 0, zero: 0, disc: 0, est: 0, months: state.billing.months ? Array(12).fill(0) : null };
+    const id = idAt(p.lat, p.lon);
+    const cur = agg.get(id) || { accounts: 0, kwh: 0, zero: 0, disc: 0, est: 0, months: state.billing?.months || p.months ? Array(12).fill(0) : null };
     cur.accounts++; cur.kwh += p.kwh; if (p.zero) cur.zero++; if (p.disc) cur.disc++; if (p.est) cur.est++;
     if (cur.months && p.months) p.months.forEach((v, i) => (cur.months[i] += v));
-    m.set(k, cur);
+    agg.set(id, cur);
+    // the file covers the ground within about a kilometre of its accounts
+    const a = Math.floor(p.lat / 0.01), b = Math.floor(p.lon / 0.01);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cover.add(`${a + i}_${b + j}`);
   }
-  state.billing.inArea = inA; state.billing.outArea = points.length - inA;
-  return m;
+  return { agg, cover };
 }
 
-// Plain-language place for crews: the main streets in the square and the suburb.
+// Plain-language place for crews: the main streets in the block and the suburb.
 function placeName(c) {
   const st = (c.st || []).slice(0, 2);
   const roads = st.length === 2 ? `${st[0]} and ${st[1]}` : st[0] || null;
   if (roads && c.pl) return `${roads}, ${c.pl}`;
   if (roads) return roads;
+  if (!c.named) return c.pl ? `Near ${c.pl}` : `Block ${gridRef(c)}`;
   return c.pl ? `${c.pl} (no street names mapped here)` : "No street names mapped here";
 }
-const gridRef = (c) => `${String.fromCharCode(65 + (c.r % 26))}${c.r >= 26 ? Math.floor(c.r / 26) : ""}-${c.c + 1}`;
+const gridRef = (c) => `${c.r}-${c.c}`;
 const gps = (c) => `${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`;
 const gmaps = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
 function setProgress(msg, bad = false) { const el = $("#area-status"); el.textContent = msg || ""; el.classList.toggle("bad", bad); }
+function setMapMsg(msg, bad = false) { const el = $("#map-msg"); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; el.classList.toggle("bad", bad); }
 
-async function openArea(lat, lon, r, name, scroll = true) {
-  if (!(lat >= SA.s && lat <= SA.n && lon >= SA.w && lon <= SA.e)) { setProgress("GridTrace covers South Africa only.", true); return; }
-  $("#locate-body").classList.add("is-loading");
-  $("#check-here").hidden = true;
-  try {
-    const a = await getArea(lat, lon, r);
-    state.area = a;
-    state.areaName = name || a.centre_place || "Selected area";
-    state.selectedId = null;
-    computeCells();
-    setProgress("");
+// ---------- the view: whatever part of the map is on screen ----------
+let viewSeq = 0, viewTimer = null;
+function scheduleView(ms = 160) { clearTimeout(viewTimer); viewTimer = setTimeout(refreshView, ms); }
+function viewBounds(pad = 0) {
+  const x = state.map.getBounds();
+  let b = { s: x.getSouth(), n: x.getNorth(), w: x.getWest(), e: x.getEast() };
+  if (pad) { const dy = (b.n - b.s) * pad, dx = (b.e - b.w) * pad; b = { s: b.s - dy, n: b.n + dy, w: b.w - dx, e: b.e + dx }; }
+  return { s: Math.max(SA.s, b.s), n: Math.min(SA.n, b.n), w: Math.max(SA.w, b.w), e: Math.min(SA.e, b.e) };
+}
+const inBox = (c, b) => c.lat >= b.s && c.lat <= b.n && c.lon >= b.w && c.lon <= b.e;
+function centre() { const c = state.map.getCenter(); return { lat: c.lat, lon: c.lng }; }
+
+async function refreshView() {
+  if (!mapReady()) return;
+  const seq = ++viewSeq, z = state.map.getZoom(), vb = viewBounds(0), pb = viewBounds(0.25), ctr = centre();
+  const inSA = ctr.lat >= SA.s && ctr.lat <= SA.n && ctr.lon >= SA.w && ctr.lon <= SA.e;
+  saveView();
+  const r = ovRange(pb), tiles = [];
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) tiles.push([x, y]);
+  state.view = { ...vb, z, far: z < MIN_Z || !inSA || tiles.length > 30, fine: z >= FINE_Z };
+  if (state.view.far) {
+    state.cells = []; state.inView = []; state.hot = []; state.viewBuildings = 0;
+    setMapMsg(inSA ? "Zoom in to see the heatmap" : "GridTrace covers South Africa only");
+    updateMapData(); renderSide(); return;
+  }
+  if (tiles.some(([x, y]) => !data.ovDone.has(`${x}_${y}`))) setMapMsg("Loading buildings…");
+  const res = await Promise.allSettled(tiles.map(([x, y]) => loadOvTile(x, y)));
+  if (seq !== viewSeq) return;
+  const failed = res.filter((x) => x.status === "rejected").length;
+  buildCells(pb, vb);
+  setMapMsg(failed ? "Some building data could not be loaded. Move the map a little to try again." : "", !!failed);
+  updateMapData(); renderSide(); renderAct();
+  if (state.pendingSel) {
+    const id = state.pendingSel; state.pendingSel = null;
+    if (calcCell(id)) selectCell(id, false); else toast("That block has no buildings on the map now.");
+  }
+  if (state.view.fine) loadNamesFor(vb, seq);
+}
+function buildCells(pb, vb) {
+  const [r0, c0] = rcOf(pb.s, pb.w), [r1, c1] = rcOf(pb.n, pb.e), cells = [];
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const id = idOf(r, c); if (!data.counts.has(id)) continue;
+    const x = calcCell(id); if (x) cells.push(x);
+  }
+  state.cells = cells;
+  state.inView = cells.filter((c) => inBox(c, vb));
+  state.viewBuildings = state.inView.reduce((s, c) => s + c.n, 0);
+  state.hot = state.inView.filter(isHot).sort((x, y) => y.gapR - x.gapR);
+  if (state.billing) state.billing.inView = state.inView.reduce((s, c) => s + c.accounts, 0);
+}
+async function loadNamesFor(vb, seq) {
+  const x0 = lon2x(vb.w, 14), x1 = lon2x(vb.e, 14), y0 = lat2y(vb.n, 14), y1 = lat2y(vb.s, 14);
+  const ctr = centre(), cx = lon2x(ctr.lon, 14), cy = lat2y(ctr.lat, 14), list = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (!data.named.has(`${x}_${y}`)) list.push([x, y]);
+  if (!list.length) return;
+  list.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+  const todo = list.slice(0, 36);
+  setMapMsg("Loading street names…");
+  let bad = 0;
+  for (let i = 0; i < todo.length; i += 6) {
+    const r = await Promise.allSettled(todo.slice(i, i + 6).map(([x, y]) => loadNameTile(x, y)));
+    bad += r.filter((x) => x.status === "rejected").length;
+    if (seq !== viewSeq) return;
     renderSide();
-    drawArea(true);
-    hideCard();
-    setHashForArea();
-    renderAct();
-    if (scroll) go("map");
-    store.set("gt_last_area", { lat: a.lat, lon: a.lon, r: a.radius_km, name: state.areaName });
-  } catch (e) {
-    console.error(e);
-    setProgress(`${e.message || "Something went wrong"}. Please try again in a minute.`, true);
-  } finally { $("#locate-body").classList.remove("is-loading"); }
+    if (state.selectedId && !$("#cell-card").hidden && !$("#visit-form")) selectCell(state.selectedId, false);
+  }
+  setMapMsg(bad === todo.length ? "Street names could not be loaded just now. Blocks still show their GPS point." : "", bad === todo.length);
 }
-function setHashForArea() {
-  const a = state.area; if (!a) return;
-  history.replaceState(null, "", `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}`);
+function saveView() {
+  const c = centre(), z = state.map.getZoom();
+  history.replaceState(null, "", `${location.search}#map@${c.lat.toFixed(4)},${c.lon.toFixed(4)},${z.toFixed(1)}`);
+  store.set("gt_last_view", { lat: +c.lat.toFixed(4), lon: +c.lon.toFixed(4), z: +z.toFixed(1), name: state.searchName || null });
 }
+// Search, a quick-pick or a crew job moves the map; the heatmap follows the map.
+function flyToPlace(lat, lon, name, z = 14) {
+  if (!(lat >= SA.s && lat <= SA.n && lon >= SA.w && lon <= SA.e)) { setProgress("GridTrace covers South Africa only.", true); return; }
+  setProgress(""); state.searchName = name || null; hideCard(); go("map", true);
+  if (!mapReady()) { state.startView = { lat, lon, z }; return; }
+  if (state.mapKind === "gl") state.map.flyTo({ center: [lon, lat], zoom: z, speed: 1.4 });
+  else state.map.setView([lat, lon], z);
+}
+function focusCell(id, lat, lon) {
+  go("map");
+  const c = calcCell(id);
+  if (c && state.view && inBox(c, state.view) && state.view.fine) { selectCell(id, true); return; }
+  state.pendingSel = id; hideCard();
+  if (state.mapKind === "gl") state.map.flyTo({ center: [lon, lat], zoom: 16, speed: 1.4, offset: window.innerWidth <= 1000 ? [0, -Math.round(($("#map").clientHeight || 500) * 0.3)] : [0, 0] });
+  else state.map.setView([lat, lon], 16);
+  if (window.innerWidth <= 1000) showMap();
+}
+
 function renderSide() {
-  const a = state.area;
-  $("#area-title").textContent = state.areaName;
-  $("#area-sub").textContent = `${a.radius_km * 2} km across · ${fmtN(a.buildings)} buildings · ${a.bsrc === "overture" ? "Overture Maps" : "OpenStreetMap"}, ${dDate(a.retrieved_at)}`;
-  const thin = a.buildings < 150 * a.radius_km * a.radius_km;
+  const v = state.view, ctr = mapReady() ? centre() : null;
+  const near = ctr ? nearestPlace(ctr.lat, ctr.lon) : null;
+  state.areaName = near || state.searchName || "This part of the map";
+  $("#area-title").textContent = v && !v.far ? state.areaName : "Move or zoom the map";
+  $("#area-sub").textContent = !v ? "" : v.far ? "Blocks show when you zoom in to a town or suburb" : `On screen · ${fmtN(state.viewBuildings || 0)} buildings · Overture Maps`;
   const cov = $("#coverage-note");
-  cov.hidden = !thin;
-  cov.textContent = thin ? (a.bsrc === "overture" ? "Few buildings here: a farming, open or newly built area." : "Few buildings are mapped here, so hotspots may be undercounted.") : "";
+  const note = v && !v.far && !state.viewBuildings ? "No buildings are mapped in this part of the map." : state.billing && v && !v.far && state.inView.some((c) => c.nodata) ? "Grey blocks are outside your billing file, so they show no data." : "";
+  cov.hidden = !note; cov.textContent = note;
   renderBillingBanner();
-  $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 40).map((c, i) => `
-    <li><button type="button" data-cell="${c.id}" aria-pressed="${state.selectedId === c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${state.billing && !c.accounts ? "no accounts in your file" : `<span class="gt-mbar" aria-hidden="true"><i style="width:${Math.min(100, c.gapPct)}%"></i></span>${Math.round(c.gapPct)}% not billed`}${latestVisit(c.id) ? ` · <b class="gt-chk">checked</b>` : ""}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}</span></button></li>`).join("")
-    : `<li class="gt-none">No hotspots in this area.</li>`;
+  let html;
+  if (!v || v.far) html = `<li class="gt-none">Zoom in to see the worst blocks.</li>`;
+  else if (!v.fine) html = `<li class="gt-none">${fmtN(state.hot.length)} hotspots on screen. Zoom in to list them by street, or tap a square on the map.</li>`;
+  else html = state.hot.length ? state.hot.slice(0, 40).map((c, i) => { withNames(c); return `
+    <li><button type="button" data-cell="${c.id}" aria-pressed="${state.selectedId === c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${state.billing && !c.accounts ? "no accounts in your file" : `<span class="gt-mbar" aria-hidden="true"><i style="width:${Math.min(100, c.gapPct)}%"></i></span>${Math.round(c.gapPct)}% not billed`}${latestVisit(c.id) ? ` · <b class="gt-chk">checked</b>` : ""}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}</span></button></li>`; }).join("")
+    : `<li class="gt-none">No hotspots on screen. Move the map to look nearby.</li>`;
+  $("#hot-list").innerHTML = html;
   $$("#hot-list button[data-cell]").forEach((b) => b.addEventListener("click", () => selectCell(b.dataset.cell, true)));
   renderKpis();
 }
 function renderKpis() {
-  const lossM = state.hot.reduce((s, c) => s + c.gapR, 0) / 12;
+  const v = state.view, ok = v && !v.far;
+  const lossM = (state.hot || []).reduce((s, c) => s + c.gapR, 0) / 12;
   const checked = state.jobs.filter((j) => latestVisit(j.id)).length;
-  const rec = allVisits().reduce((s, v) => s + recoveredMonth(v), 0);
+  const rec = allVisits().reduce((s, x) => s + recoveredMonth(x), 0);
   const smp = state.sampleVisits ? " (sample)" : "";
   $("#area-kpis").innerHTML = [
-    ["hot", "g-rand", state.area ? fmtR(lossM) : "–", "lost a month in hotspots", "map"],
-    ["hot", "g-pin", state.area ? fmtN(state.hot.length) : "–", `hotspots in ${state.areaName || "this area"}`, "map"],
+    ["hot", "g-rand", ok ? fmtR(lossM) : "–", `lost a month in hotspots on screen${state.billing ? "" : " (sample)"}`, "map"],
+    ["hot", "g-pin", ok ? fmtN(state.hot.length) : "–", "hotspots on screen", "map"],
     ["ok", "g-list", `${checked} of ${state.jobs.length}`, "crew jobs checked", "crew"],
     ["", "g-check", fmtR(rec), `recovered a month${smp}`, "results"],
-  ].map(([cls, ic, v, l, tab]) => `<li class="${cls}"><button type="button" data-tab="${tab}"><svg aria-hidden="true"><use href="#${ic}"/></svg><span><b>${v}</b><span>${esc(l)}</span></span></button></li>`).join("");
+  ].map(([cls, ic, val, l, tab]) => `<li class="${cls}"><button type="button" data-tab="${tab}"><svg aria-hidden="true"><use href="#${ic}"/></svg><span><b>${val}</b><span>${esc(l)}</span></span></button></li>`).join("");
   $("#tab-crew-n").textContent = state.jobs.length || "";
 }
 function renderBillingBanner() {
   const b = state.billing, pill = $("#billing-pill");
   pill.textContent = b ? "Your billing" : "Sample billing";
   pill.classList.toggle("real", !!b);
-  pill.title = b ? `${b.name}: ${fmtN(b.inArea)} accounts in this area. The file stays on this device.` : "Made-up billing until you load the municipality's file under Billing data";
+  pill.title = b ? `${b.name}: ${fmtN(b.inView || 0)} accounts on screen. The file stays on this device.` : "Made-up billing until you load the municipality's file under Billing data";
   $("#billing-clear").hidden = !b;
+  $("#legend")?.classList.toggle("has-nodata", !!b);
 }
 
 // ---------- billing file (read in the browser only) ----------
@@ -616,6 +588,7 @@ function applyMapping() {
   const dom = pts.filter((p) => !p.nonDom && p.kwh > 0).map((p) => p.kwh / 12).sort((a, b) => a - b);
   const median = dom.length >= 30 ? Math.round(dom[Math.floor(dom.length / 2)] / 10) * 10 : null;
   state.billing = { name: pending.name, points: pts, inArea: 0, outArea: 0, months: months.length === 12 ? months.map((x) => x.mk.label) : null, report: rep, median };
+  Object.assign(state.billing, aggregateBilling(pts));
   $("#billing-map").hidden = true; $("#erf-step").hidden = true;
   msg.className = "pd-msg"; msg.textContent = `Using ${fmtN(pts.length)} accounts from ${pending.name}.`;
   refreshAfterChange(); drawReport();
@@ -626,7 +599,6 @@ function drawReport() {
   const r = b.report, line = (n, t) => (n ? `<li><b>${fmtN(n)}</b> ${t}</li>` : "");
   el.innerHTML = `<p class="mc-h">What GridTrace found in your file</p><ul class="gt-report">
     ${line(r.placed, "accounts placed on the map")}
-    ${line(b.inArea, `of them inside ${esc(state.areaName || "this area")}`)}
     ${line(r.noLoc, "rows had no usable location and were left out")}
     ${line(r.projected, "rows had map-projection coordinates instead of GPS and were left out")}
     ${line(r.swapped, "rows had latitude and longitude the wrong way round, now fixed")}
@@ -664,22 +636,49 @@ function download(name, text) {
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 function refreshAfterChange() {
-  if (!state.area) return;
-  computeCells(); renderSide(); updateMapData(); if (state.billing) drawReport();
+  data.calc.clear();
+  if (state.billing) drawReport();
+  if (!mapReady() || !state.view || state.view.far) { renderSide(); renderAct(); return; }
+  buildCells(viewBounds(0.25), viewBounds(0)); renderSide(); updateMapData();
   if (state.selectedId) selectCell(state.selectedId, false);
   renderAct();
 }
 
 // ---------- map ----------
 function hasWebGL() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
-const ATTRIB = "Buildings: Overture Maps Foundation, © OpenStreetMap contributors, Microsoft, Google (ODbL) · Streets © OpenStreetMap contributors";
+const ATTRIB = "Buildings © Overture Maps Foundation, OpenStreetMap, Microsoft, Google (ODbL)";
 const STYLES = { dark: "https://tiles.openfreemap.org/styles/dark", streets: "https://tiles.openfreemap.org/styles/liberty" };
-const gapColor = ["interpolate", ["linear"], ["get", "gap"], 0, "#2c4a43", 12, "#3f6f5f", 25, "#f2b45a", 50, "#e8603c"];
+const NODATA = "#9aa3ab";
+const gapColor = ["case", ["<", ["get", "gap"], 0], NODATA, ["interpolate", ["linear"], ["get", "gap"], 0, "#2c4a43", 12, "#3f6f5f", 25, "#f2b45a", 50, "#e8603c"]];
 const square = (c) => [[[c.west, c.south], [c.east, c.south], [c.east, c.north], [c.west, c.north], [c.west, c.south]]];
-const cellsGeoJSON = () => ({ type: "FeatureCollection", features: state.cells.map((c, i) => ({ type: "Feature", id: i, properties: { id: c.id, gap: c.gapPct, n: c.n }, geometry: { type: "Polygon", coordinates: square(c) } })) });
-function selGeoJSON() { const c = state.cells.find((x) => x.id === state.selectedId); return { type: "FeatureCollection", features: c ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: square(c) } }] : [] }; }
-function areaOutline() { const a = state.area; return { type: "FeatureCollection", features: a ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: square(a)[0] } }] : [] }; }
+// Zoomed out, blocks are grouped into larger squares so the map stays readable and quick.
+function coarseCells() {
+  const k = state.view.z >= 12 ? 4 : 8, groups = new Map();
+  for (const c of state.cells) {
+    const key = `${Math.floor(c.r / k)}_${Math.floor(c.c / k)}`;
+    const g = groups.get(key) || { r: Math.floor(c.r / k), c: Math.floor(c.c / k), n: 0, exp: 0, billed: 0, nodata: 0, cells: 0 };
+    g.cells++; g.n += c.n;
+    if (c.nodata) g.nodata++; else { g.exp += c.exp12; g.billed += c.billed12; }
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g) => {
+    const south = G.S + g.r * k * G.DLAT, west = G.W + g.c * k * G.DLON;
+    return { coarse: true, south, north: south + k * G.DLAT, west, east: west + k * G.DLON, lat: south + k * G.DLAT / 2, lon: west + k * G.DLON / 2,
+      n: g.n / Math.max(1, g.cells), gapPct: g.exp > 0 ? Math.max(0, 100 * (1 - g.billed / g.exp)) : g.nodata ? -1 : 0 };
+  });
+}
+function cellsGeoJSON() {
+  const v = state.view;
+  if (!v || v.far) return { type: "FeatureCollection", features: [] };
+  const list = v.fine ? state.cells : coarseCells();
+  return { type: "FeatureCollection", features: list.map((c, i) => ({ type: "Feature", id: i, properties: c.coarse ? { coarse: 1, lat: c.lat, lon: c.lon, gap: c.gapPct, n: c.n } : { id: c.id, gap: c.nodata ? -1 : c.gapPct, n: c.n }, geometry: { type: "Polygon", coordinates: square(c) } })) };
+}
+function selGeoJSON() { const c = state.selectedId && calcCell(state.selectedId); return { type: "FeatureCollection", features: c ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: square(c) } }] : [] }; }
 const selColor = () => (state.base === "streets" ? "#0C1016" : "#EDEAE3");
+function onCellClick(p) {
+  if (p.coarse) { const z = Math.max(FINE_Z + 0.5, Math.min(15, state.map.getZoom() + 2)); state.mapKind === "gl" ? state.map.flyTo({ center: [+p.lon, +p.lat], zoom: z, speed: 1.4 }) : state.map.setView([+p.lat, +p.lon], z); return; }
+  selectCell(p.id, false);
+}
 
 async function initMap() {
   if (state.map) return;
@@ -695,43 +694,42 @@ async function initMap() {
   if (!ok) initLeaflet();
   wireMapControls();
   document.body.dataset.mapReady = "1";
-  if (state.area) drawArea(true);
+  scheduleView(0);
 }
-const fillOpacityExpr = () => ["*", state.opacity, ["interpolate", ["linear"], ["get", "n"], 1, 0.45, 20, 0.7, 80, 0.82]];
+const fillOpacityExpr = () => ["*", state.opacity, ["case", ["<", ["get", "gap"], 0], 0.35, ["interpolate", ["linear"], ["get", "n"], 1, 0.45, 20, 0.7, 80, 0.82]]];
 function addOverlaysGL() {
   const map = state.map;
   if (!map || map.getSource("cells")) return;
   map.addSource("cells", { type: "geojson", data: cellsGeoJSON() });
   map.addLayer({ id: "cells-fill", type: "fill", source: "cells", paint: { "fill-color": gapColor, "fill-opacity": fillOpacityExpr() }, layout: { visibility: state.gridOn ? "visible" : "none" } });
   map.addLayer({ id: "cells-line", type: "line", source: "cells", paint: { "line-color": "rgba(12,16,22,0.22)", "line-width": 0.6 }, layout: { visibility: state.gridOn ? "visible" : "none" } });
-  map.addSource("outline", { type: "geojson", data: areaOutline() });
-  map.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#8ED8C2", "line-width": 1.4, "line-dasharray": [3, 2], "line-opacity": 0.8 } });
   map.addSource("sel", { type: "geojson", data: selGeoJSON() });
   map.addLayer({ id: "sel-line", type: "line", source: "sel", paint: { "line-color": selColor(), "line-width": 3 } });
   map.addSource("visits", { type: "geojson", data: visitsGeoJSON() });
   map.addLayer({ id: "visits", type: "circle", source: "visits", paint: { "circle-radius": 7, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
-  map.on("click", "visits", (e) => selectCell(e.features[0].properties.cell, false));
+  map.on("click", "visits", (e) => focusCell(e.features[0].properties.cell, e.lngLat.lat, e.lngLat.lng));
 }
 async function initGL() {
-  const map = new maplibregl.Map({ container: "map", style: STYLES.streets, center: [DEFAULT_AREA.lon, DEFAULT_AREA.lat], zoom: 13, attributionControl: { compact: false, customAttribution: ATTRIB } });
+  const s = state.startView || DEFAULT_AREA;
+  const map = new maplibregl.Map({ container: "map", style: STYLES.streets, center: [s.lon, s.lat], zoom: s.z || 14, minZoom: 5, maxBounds: [[SA.w - 4, SA.s - 3], [SA.e + 4, SA.n + 3]], attributionControl: { compact: false, customAttribution: ATTRIB } });
   state.map = map; state.mapKind = "gl";
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
   await new Promise((res, rej) => { map.once("load", res); setTimeout(() => rej(new Error("map did not load in 10 s")), 10000); });
   addOverlaysGL();
   map.on("style.load", () => { addOverlaysGL(); setGrid(state.gridOn); });
-  map.on("click", "cells-fill", (e) => selectCell(e.features[0].properties.id, false));
+  map.on("click", "cells-fill", (e) => onCellClick(e.features[0].properties));
   map.on("mouseenter", "cells-fill", () => (map.getCanvas().style.cursor = "pointer"));
   map.on("mouseleave", "cells-fill", () => (map.getCanvas().style.cursor = ""));
-  map.on("moveend", offerCheckHere);
+  map.on("moveend", () => scheduleView());
   watchMapSize();
 }
-// The map can be set up while its step is hidden. When it becomes visible, resize it and fit the area.
+// The map can be set up while its section is hidden. When it becomes visible, resize it.
 function watchMapSize() {
   if (!window.ResizeObserver || state.sizeWatch) return;
   state.sizeWatch = new ResizeObserver(() => {
     const el = $("#map"); if (!mapReady() || !el.clientWidth || !el.clientHeight) return;
     state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize();
-    if (state.needFit) drawArea(true);
+    scheduleView();
   });
   state.sizeWatch.observe($("#map"));
 }
@@ -739,71 +737,50 @@ function watchMapSize() {
 // 2D map for computers without WebGL (older office PCs, some remote desktops)
 const STOPS = [[0, "#2c4a43"], [12, "#3f6f5f"], [25, "#f2b45a"], [50, "#e8603c"]];
 function gapHex(v) {
+  if (v < 0) return NODATA;
   v = Math.max(0, +v || 0); if (v >= 50) return STOPS[3][1];
   let i = 0; while (i < STOPS.length - 2 && v > STOPS[i + 1][0]) i++;
   const [a, ca] = STOPS[i], [b, cb] = STOPS[i + 1], t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   const h = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)); const x = h(ca), y = h(cb);
   return "#" + x.map((n, k) => Math.round(n + (y[k] - n) * t).toString(16).padStart(2, "0")).join("");
 }
-const fillOp = (n) => state.opacity * (n <= 1 ? 0.45 : n <= 20 ? 0.45 + (n - 1) / 19 * 0.25 : n <= 80 ? 0.7 + (n - 20) / 60 * 0.12 : 0.82);
+const fillOp = (n, gap) => state.opacity * (gap < 0 ? 0.35 : n <= 1 ? 0.45 : n <= 20 ? 0.45 + (n - 1) / 19 * 0.25 : n <= 80 ? 0.7 + (n - 20) / 60 * 0.12 : 0.82);
 function initLeaflet() {
-  const map = L.map("map", { zoomControl: false }).setView([DEFAULT_AREA.lat, DEFAULT_AREA.lon], 13);
+  const s = state.startView || DEFAULT_AREA;
+  const map = L.map("map", { zoomControl: false, minZoom: 5 }).setView([s.lat, s.lon], Math.round(s.z || 14));
   state.map = map; state.mapKind = "leaflet";
   L.control.zoom({ position: "bottomright" }).addTo(map);
   map.attributionControl.setPrefix(false);
+  map.attributionControl.addAttribution(ATTRIB);
   state.baseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: "base-streets", attribution: "Map © OpenStreetMap contributors" }).addTo(map);
-  map.on("moveend", offerCheckHere);
+  map.on("moveend", () => scheduleView());
   watchMapSize();
 }
 function drawLeafletCells() {
   const map = state.map;
   if (state.gridLayer) map.removeLayer(state.gridLayer);
-  if (state.outlineLayer) map.removeLayer(state.outlineLayer);
   state.gridLayer = L.geoJSON(cellsGeoJSON(), {
-    style: (f) => ({ fillColor: gapHex(f.properties.gap), fillOpacity: fillOp(f.properties.n), color: "rgba(12,16,22,0.22)", weight: 0.6 }),
-    onEachFeature: (f, layer) => layer.on("click", () => selectCell(f.properties.id, false)),
+    style: (f) => ({ fillColor: gapHex(f.properties.gap), fillOpacity: fillOp(f.properties.n, f.properties.gap), color: "rgba(12,16,22,0.22)", weight: 0.6 }),
+    onEachFeature: (f, layer) => layer.on("click", () => onCellClick(f.properties)),
   });
   if (state.gridOn) state.gridLayer.addTo(map);
-  const a = state.area;
-  state.outlineLayer = L.rectangle([[a.south, a.west], [a.north, a.east]], { color: "#8ED8C2", weight: 1.4, dashArray: "6 4", fill: false, interactive: false }).addTo(map);
   drawLeafletSel();
 }
 function drawLeafletSel() {
   if (state.selLayer) state.map.removeLayer(state.selLayer);
-  const c = state.cells.find((x) => x.id === state.selectedId);
+  const c = state.selectedId && calcCell(state.selectedId);
   state.selLayer = c ? L.rectangle([[c.south, c.west], [c.north, c.east]], { color: selColor(), weight: 3, fill: false, interactive: false }).addTo(state.map) : null;
 }
 const mapReady = () => state.map && state.map !== "pending";
 function updateMapData() {
-  if (!mapReady() || !state.area) return;
+  if (!mapReady()) return;
   const map = state.map;
   if (state.mapKind === "gl") {
     if (!map.getSource("cells")) return;
     map.getSource("cells").setData(cellsGeoJSON());
-    map.getSource("outline").setData(areaOutline());
     map.getSource("sel").setData(selGeoJSON());
   } else drawLeafletCells();
   drawVisitsOnMap();
-}
-function drawArea(fit) {
-  if (!mapReady() || !state.area) return;
-  updateMapData();
-  const a = state.area;
-  state.suppressOffer = true;
-  const el = $("#map");
-  if (fit && (!el.clientWidth || !el.clientHeight)) { state.needFit = true; fit = false; }
-  if (fit) {
-    state.needFit = false;
-    if (state.mapKind === "gl") state.map.fitBounds([[a.west, a.south], [a.east, a.north]], { padding: 30, duration: 600 });
-    else state.map.fitBounds([[a.south, a.west], [a.north, a.east]], { padding: [30, 30] });
-  }
-  setTimeout(() => (state.suppressOffer = false), 1200);
-}
-function offerCheckHere() {
-  if (state.suppressOffer || !state.area || !mapReady()) return;
-  const c = state.map.getCenter(), lat = c.lat, lon = c.lng, a = state.area;
-  const inside = lat > a.south && lat < a.north && lon > a.west && lon < a.east;
-  $("#check-here").hidden = inside || state.map.getZoom() < 11 || !(lat >= SA.s && lat <= SA.n && lon >= SA.w && lon <= SA.e);
 }
 function setGrid(on) {
   state.gridOn = on;
@@ -811,7 +788,6 @@ function setGrid(on) {
   btn.setAttribute("aria-pressed", String(!on));
   btn.textContent = on ? "Hide heatmap" : "Show heatmap";
   btn.classList.toggle("on", on);
-  $("#legend").classList.toggle("dim", !on);
   if (!mapReady()) return;
   const map = state.map;
   if (state.mapKind === "gl") ["cells-fill", "cells-line"].forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, "visibility", on ? "visible" : "none"));
@@ -822,21 +798,19 @@ function setOpacity(v) {
   if (!mapReady()) return;
   const map = state.map;
   if (state.mapKind === "gl") { if (map.getLayer("cells-fill")) map.setPaintProperty("cells-fill", "fill-opacity", fillOpacityExpr()); }
-  else if (state.gridLayer) state.gridLayer.setStyle((f) => ({ fillOpacity: fillOp(f.properties.n) }));
+  else if (state.gridLayer) state.gridLayer.setStyle((f) => ({ fillOpacity: fillOp(f.properties.n, f.properties.gap) }));
 }
-function setBase(b) {
-  state.base = b; store.set("gt_base", b);
-  $$("[data-base]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.base === b)));
-  if (!mapReady()) return;
-  if (state.mapKind === "gl") state.map.setStyle(STYLES[b]);
-  else { const el = state.baseLayer.getContainer(); el.classList.toggle("base-dark", b === "dark"); el.classList.toggle("base-streets", b !== "dark"); drawLeafletSel(); }
+function setKey(open) {
+  state.keyOpen = open;
+  $("#legend").hidden = !open;
+  $("#toggle-key").setAttribute("aria-expanded", String(open));
 }
-
 function wireMapControls() {
   if (state.wired) return; state.wired = true;
   $("#toggle-grid").addEventListener("click", () => setGrid(!state.gridOn));
+  $("#toggle-key").addEventListener("click", () => setKey(!state.keyOpen));
+  setKey(window.innerWidth > 700);
   $("#opacity").addEventListener("input", (e) => setOpacity(+e.target.value / 100));
-  $("#check-here").addEventListener("click", () => { const c = state.map.getCenter(); $("#q").value = ""; openArea(c.lat, c.lng, +$("#q-radius").value, null); });
   document.addEventListener("keydown", (e) => { if (e.key && e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.target.closest("input, textarea, select")) setGrid(!state.gridOn); });
 }
 
@@ -850,22 +824,22 @@ function hideCard() {
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#cell-card").hidden && !e.target.closest("input, textarea, select")) hideCard(); });
 function selectCell(id, fly) {
-  const c = state.cells.find((x) => x.id === id);
+  const c = withNames(calcCell(id));
   if (!c || !mapReady()) return;
   state.selectedId = id;
   if (state.mapKind === "gl") { state.map.getSource("sel")?.setData(selGeoJSON()); if (fly) state.map.flyTo({ center: [c.lon, c.lat], zoom: 16, speed: 0.9, offset: window.innerWidth <= 1000 ? [0, -Math.round(($("#map").clientHeight || 500) * 0.3)] : [0, 0] }); }
   else { drawLeafletSel(); if (fly) state.map.flyTo([c.lat, c.lon], 16, { duration: 1 }); }
   if (fly) { state.suppressOffer = true; setTimeout(() => (state.suppressOffer = false), 1800); }
   $$("#hot-list button").forEach((li) => li.setAttribute("aria-pressed", String(li.dataset.cell === id)));
-  const isHot = c.n >= 12 && c.gapPct >= 30, job = state.jobs.find((j) => j.id === id), v = latestVisit(id);
+  const hot = isHot(c), job = state.jobs.find((j) => j.id === id), v = latestVisit(id);
   const billed = Math.max(0, Math.min(100, 100 - c.gapPct)), smp = state.billing ? "" : " (sample)";
   const card = $("#cell-card");
-  card.hidden = false;
+  card.hidden = false; card.classList.toggle("nodata", !!c.nodata);
   card.innerHTML = `
-    <div class="gt-cardbar"><button class="gt-back" type="button" data-close>← All hotspots</button><span class="gt-badge ${isHot ? "" : "none"}">${isHot ? "Hotspot" : "Not a hotspot"}</span>${v ? `<span class="gt-badge chk">Checked ${shortDate(v.created_at)}</span>` : ""}<button class="gt-x" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#g-x"/></svg></button></div>
+    <div class="gt-cardbar"><button class="gt-back" type="button" data-close>← All hotspots</button><span class="gt-badge ${hot ? "" : "none"}">${c.nodata ? "No billing data" : hot ? "Hotspot" : "Not a hotspot"}</span>${v ? `<span class="gt-badge chk">Checked ${shortDate(v.created_at)}</span>` : ""}<button class="gt-x" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#g-x"/></svg></button></div>
     <h2>${esc(placeName(c))}</h2>
-    <p class="gt-sub">${state.areaName ? `${esc(state.areaName)} · ` : ""}block ${gridRef(c)}</p>
-    <div class="gt-loss"><b>${fmtR(c.gapR / 12)}</b><span>lost a month, estimated${smp}</span></div>
+    <p class="gt-sub">${c.pl ? `${esc(c.pl)} · ` : ""}block ${gridRef(c)}</p>
+    ${c.nodata ? `<p class="gt-flags1">Your billing file has no accounts within about a kilometre of this block, so GridTrace cannot estimate a loss here.</p>` : `<div class="gt-loss"><b>${fmtR(c.gapR / 12)}</b><span>lost a month, estimated${smp}</span></div>`}
     <div class="gt-gap"><div class="gt-gapbar" role="img" aria-label="${Math.round(c.gapPct)}% of expected electricity not billed"><i class="b" style="width:${billed}%"></i><i class="u" style="width:${100 - billed}%"></i></div>
       <div class="gt-gapkey"><span>Billed <b>${Math.round(billed)}%</b></span><span>Not billed <b>${Math.round(c.gapPct)}%</b></span></div></div>
     <div class="gt-icons"><span><svg aria-hidden="true"><use href="#g-home"/></svg><b>${c.n}</b> buildings</span><span><svg aria-hidden="true"><use href="#g-meter"/></svg><b>${fmtN(c.accounts)}</b> accounts${smp}</span></div>
@@ -890,7 +864,7 @@ function selectCell(id, fly) {
   $("[data-copy]", card).addEventListener("click", (e) => { navigator.clipboard?.writeText(e.target.dataset.copy); e.target.textContent = "Copied"; });
   const btn = $("#add-job");
   if (!job) btn.addEventListener("click", () => { addJob(c); btn.classList.add("done"); btn.disabled = true; btn.innerHTML = `<svg aria-hidden="true"><use href="#g-check"/></svg>On crew list`; toast("Added to the crew list"); });
-  const tgt = { id: c.id, lat: c.lat, lon: c.lon, place: placeName(c), area: state.areaName };
+  const tgt = { id: c.id, lat: c.lat, lon: c.lon, place: placeName(c), area: c.pl || state.areaName };
   $("#open-visit").addEventListener("click", () => openVisitForm(tgt, $("#visit-slot"), $("#open-visit")));
   if (state.visitFormFor === id) openVisitForm(tgt, $("#visit-slot"), $("#open-visit"));
   if (fly && window.innerWidth <= 1000) showMap();
@@ -907,7 +881,7 @@ function barChart(c) {
 
 // ---------- 3. act ----------
 // The crew list is shared through the team code, so the planner's computer and the crews' phones see the same jobs.
-const jobFromRow = (r) => ({ dbid: r.id, id: r.cell_id, place: r.place, streets: r.streets ? r.streets.split("; ") : [], suburb: r.suburb, address: r.address, ref: r.ref, area: r.area,
+const jobFromRow = (r) => ({ dbid: r.id, id: normId(r.cell_id, r.lat, r.lon), place: r.place, streets: r.streets ? r.streets.split("; ") : [], suburb: r.suburb, address: r.address, ref: r.ref, area: r.area,
   lat: r.lat, lon: r.lon, n: r.n, gapPct: r.gap_pct, gapR: +r.gap_r || 0, sample: r.sample, added: r.created_at });
 const cut = (v, n) => (v == null ? null : String(v).slice(0, n));
 const jobRow = (j) => ({ team: state.team, cell_id: j.id, area: cut(j.area, 120), place: cut(j.place, 200), streets: cut((j.streets || []).join("; "), 300), suburb: cut(j.suburb, 120), address: cut(j.address, 160), ref: cut(j.ref, 20),
@@ -926,12 +900,12 @@ async function loadJobs(retry = true) {
   state.jobs = cloud.concat(localOnly);
   store.set(jobsKey(), state.jobs);
   renderAct();
-  if (state.area) renderSide();
+  if (state.view) renderSide();
   if (state.selectedId && !$("#cell-card").hidden && !$("#visit-form")) selectCell(state.selectedId, false);
 }
 async function addJob(c) {
   if (state.jobs.some((j) => j.id === c.id)) return;
-  const j = { id: c.id, place: placeName(c), streets: c.st, suburb: c.pl, address: c.ad, ref: gridRef(c), area: state.areaName,
+  const j = { id: c.id, place: placeName(c), streets: c.st, suburb: c.pl, address: c.ad, ref: gridRef(c), area: c.pl || state.areaName,
     lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), n: c.n, gapPct: Math.round(c.gapPct), gapR: Math.round(c.gapR), sample: !state.billing, added: new Date().toISOString() };
   state.jobs.push(j); store.set(jobsKey(), state.jobs); renderAct();
   const { error } = await sb.from("gt_jobs").insert(jobRow(j));
@@ -940,7 +914,7 @@ async function addJob(c) {
 }
 async function removeJob(j) {
   state.jobs = state.jobs.filter((x) => x !== j); store.set(jobsKey(), state.jobs); renderAct();
-  if (state.area) renderSide();
+  if (state.view) renderSide();
   if (j.dbid) { const { error } = await sb.rpc("gt_delete_job", { p_team: state.team, p_id: j.dbid }); if (error) console.warn(error); }
 }
 function renderAct() {
@@ -972,15 +946,12 @@ function renderAct() {
   $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} ${state.jobs.length === 1 ? "job" : "jobs"} · ${done} checked · worst first` : state.crewMode ? "No jobs on this list yet." : "Add hotspots from the map or below, then send the list to your crews.";
   $("#export-jobs").disabled = !state.jobs.length;
   $$("[data-del]").forEach((b) => b.addEventListener("click", () => removeJob(state.jobs[+b.dataset.del])));
-  $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); }));
-  $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { go("map"); selectCell(b.dataset.gotocell, true); }));
+  $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = calcCell(b.dataset.add); if (c) addJob(withNames(c)); }));
+  $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { const c = calcCell(b.dataset.gotocell); if (c) focusCell(c.id, c.lat, c.lon); }));
   $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { const j = state.jobs[+b.dataset.visit]; openVisitForm({ id: j.id, lat: +j.lat, lon: +j.lon, place: j.place, area: j.area }, $(`[data-vslot="${b.dataset.visit}"]`), b); }));
   $$("[data-goto]").forEach((b) => b.addEventListener("click", async () => {
     const j = state.jobs[+b.dataset.goto];
-    const k = j.id.split("|")[0], [la, lo, r] = k.split(",").map(Number);
-    go("map");
-    if (state.area?.key !== k) await openArea(la, lo, r, j.area, false);
-    selectCell(j.id, true);
+    focusCell(j.id, +j.lat, +j.lon);
   }));
   renderVisits(); renderKpis();
 }
@@ -1020,12 +991,12 @@ function initTeam() {
   // A crew link never replaces this device's own team code.
   if (!state.crewMode) store.set("gt_team", t);
   // Jobs are kept per team, so a crew link never shows or uploads another team's list.
-  state.jobs = store.get(jobsKey(), state.crewMode ? [] : store.get("gt_jobs", []));
+  state.jobs = store.get(jobsKey(), state.crewMode ? [] : store.get("gt_jobs", [])).map((j) => ({ ...j, id: normId(j.id, j.lat, j.lon) }));
   $("#crew-banner").hidden = !state.crewMode;
   document.documentElement.classList.toggle("gt-crewmode", state.crewMode);
   $("#copy-crew-link").addEventListener("click", async (e) => {
-    const btn = e.currentTarget, a = state.area;
-    const u = `${location.origin}${location.pathname}?team=${state.team}${a ? `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}` : ""}`;
+    const btn = e.currentTarget, c = mapReady() ? centre() : null;
+    const u = `${location.origin}${location.pathname}?team=${state.team}${c ? `#map@${c.lat.toFixed(4)},${c.lon.toFixed(4)},${state.map.getZoom().toFixed(1)}` : ""}`;
     if (navigator.share && matchMedia("(pointer:coarse)").matches) { try { await navigator.share({ title: "GridTrace crew list", text: "Today's GridTrace jobs", url: u }); return; } catch { /* closed */ } }
     navigator.clipboard?.writeText(u).then(() => { btn.lastChild.textContent = "Link copied"; toast("Crew link copied. Send it to your crews."); }, () => prompt("Copy this link for your crews", u));
   });
@@ -1034,11 +1005,11 @@ function initTeam() {
 async function loadVisits() {
   const { data, error } = await sb.rpc("gt_team_visits", { p_team: state.team });
   if (error) { console.warn(error); $("#visit-note").textContent = "Crew visits could not be loaded just now. Please refresh in a minute."; return; }
-  state.visits = data || [];
+  state.visits = (data || []).map((v) => ({ ...v, cell_id: normId(v.cell_id, v.lat, v.lon) }));
   afterVisitsChange();
 }
 function afterVisitsChange() {
-  const steps = [renderActStatusOnly, renderVisits, drawVisitsOnMap, () => state.area && renderSide(), renderKpis,
+  const steps = [renderActStatusOnly, renderVisits, drawVisitsOnMap, () => state.view && renderSide(), renderKpis,
     () => state.selectedId && $("#cell-card .ml-cardtop") && selectCell(state.selectedId, false)];
   for (const f of steps) { try { f(); } catch (e) { console.warn("refresh after visits", e); } }
 }
@@ -1050,7 +1021,7 @@ function renderActStatusOnly() {
 function sampleVisits() {
   const pick = ["illegal", "fine", "tampered", "illegal", "empty", "illegal", "fine", "other"];
   return state.hot.slice(0, 8).map((c, i) => ({
-    id: `sample-${i}`, sample: true, cell_id: c.id, area: state.areaName, place: placeName(c), lat: c.lat, lon: c.lon,
+    id: `sample-${i}`, sample: true, cell_id: c.id, area: withNames(c).pl || state.areaName, place: placeName(c), lat: c.lat, lon: c.lon,
     outcome: pick[i], connections: pick[i] === "illegal" ? 1 + (i % 3) : pick[i] === "tampered" ? 1 : 0,
     note: { illegal: "Cable run from a neighbour's meter box", tampered: "Seal broken, meter bypassed", empty: "House locked, no one living there", fine: "Meters match the buildings", other: "Backyard rooms on one prepaid meter" }[pick[i]],
     photo_path: null, kwh_month: state.settings.kwh, tariff: state.settings.tariff,
@@ -1086,10 +1057,8 @@ function renderVisits() {
       ${v.photo_path ? `<a class="gt-vphoto" href="${photoUrl(v.photo_path)}" target="_blank" rel="noopener"><img src="${photoUrl(v.photo_path)}" alt="Photo the crew took" loading="lazy"></a>` : ""}
       <div class="gt-vacts"><button class="pd-btn" type="button" data-vgo="${esc(v.cell_id)}">Show on map</button>${v.sample || state.crewMode ? "" : `<button class="pd-btn quiet" type="button" data-vdel="${v.id}">Delete</button>`}</div></li>`).join("");
   $$("[data-vgo]").forEach((b) => b.addEventListener("click", async () => {
-    const id = b.dataset.vgo, k = id.split("|")[0], [la, lo, r] = k.split(",").map(Number), v = allVisits().find((x) => x.cell_id === id);
-    go("map");
-    if (state.area?.key !== k) await openArea(la, lo, r, v?.area || null, false);
-    selectCell(id, true);
+    const id = b.dataset.vgo, v = allVisits().find((x) => x.cell_id === id);
+    if (v) focusCell(id, +v.lat, +v.lon);
   }));
   $$("[data-vdel]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("Delete this visit for everyone on your team?")) return;
@@ -1214,14 +1183,16 @@ function initSettings() {
 }
 
 // ---------- start ----------
-function areaFromHash() {
-  const m = location.hash.match(/^#(?:area|locate)@(-?\d+\.\d+),(\d+\.\d+),(\d(?:\.5)?)$/);
-  return m ? { lat: +m[1], lon: +m[2], r: +m[3], name: null } : null;
+function viewFromHash() {
+  let m = location.hash.match(/^#map@(-?\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  if (m) return { lat: +m[1], lon: +m[2], z: Math.min(18, Math.max(MIN_Z, +m[3])) };
+  m = location.hash.match(/^#(?:area|locate)@(-?\d+\.\d+),(\d+\.\d+),(\d(?:\.5)?)$/);   // older links
+  return m ? { lat: +m[1], lon: +m[2], z: +m[3] <= 1 ? 14.5 : +m[3] <= 2 ? 14 : 13.5 } : null;
 }
 initTeam();
 initSearch(); initSettings(); renderAct(); loadVisits(); loadJobs();
 go(state.crewMode ? "crew" : "map");
-const fromHash = areaFromHash();
-const first = fromHash || store.get("gt_last_area", null) || DEFAULT_AREA;
-$("#q-radius").value = String(Math.min(3, Math.max(1, Math.round(first.r))));
-initMap().then(() => openArea(first.lat, first.lon, first.r, first.name || null, !!fromHash && !state.crewMode));
+const fromHash = viewFromHash(), last = store.get("gt_last_view", null);
+state.startView = fromHash || (last && isFinite(last.lat) ? last : null) || { ...DEFAULT_AREA, z: 14 };
+state.searchName = fromHash ? null : (last ? last.name : DEFAULT_AREA.name) || null;
+initMap();

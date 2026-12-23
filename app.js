@@ -961,14 +961,14 @@ function renderAct() {
       <div class="gt-jobstat gt-status">${jobStatus(j)}</div>
       <div class="gt-jobacts"><a class="pd-btn" href="${gmaps(+j.lat, +j.lon)}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#g-dir"/></svg>Directions</a><button class="pd-btn on" type="button" data-visit="${i}"><svg aria-hidden="true"><use href="#g-cam"/></svg>Record visit</button><button class="pd-btn" type="button" data-goto="${i}"><svg aria-hidden="true"><use href="#g-map"/></svg>Map</button>${state.crewMode ? "" : `<button class="pd-btn quiet" type="button" data-del="${i}">Remove</button>`}</div>
       <div class="gt-vcell" data-vslot="${i}"></div>
-    </li>`).join("") : `<li class="gt-empty2">No jobs yet. Add hotspots from the map, or add the worst five below.</li>`;
+    </li>`).join("") : `<li class="gt-empty2">${state.crewMode ? "Your planner has not added jobs yet." : "No jobs yet. Add hotspots from the map, or add the worst five below."}</li>`;
   const sugg = state.hot.filter((c) => !state.jobs.some((j) => j.id === c.id)).slice(0, 6);
   $("#sugg-wrap").hidden = !sugg.length || state.crewMode;
   $("#sugg-list").innerHTML = sugg.map((c) => `
     <li class="gt-job"><div class="gt-jobtop"><span class="gt-n">+</span><div><b>${esc(placeName(c))}</b><small>${c.n} buildings · ${Math.round(c.gapPct)}% not billed</small></div><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></div>
       <div class="gt-jobacts"><button class="pd-btn on" type="button" data-add="${c.id}"><svg aria-hidden="true"><use href="#g-plus"/></svg>Add</button><button class="pd-btn" type="button" data-gotocell="${c.id}"><svg aria-hidden="true"><use href="#g-map"/></svg>Map</button></div></li>`).join("");
   const done = state.jobs.filter((j) => latestVisit(j.id)).length;
-  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} ${state.jobs.length === 1 ? "job" : "jobs"} · ${done} checked · worst first` : "Add hotspots from the map or below, then send the list to your crews.";
+  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} ${state.jobs.length === 1 ? "job" : "jobs"} · ${done} checked · worst first` : state.crewMode ? "No jobs on this list yet." : "Add hotspots from the map or below, then send the list to your crews.";
   $("#export-jobs").disabled = !state.jobs.length;
   $$("[data-del]").forEach((b) => b.addEventListener("click", () => removeJob(state.jobs[+b.dataset.del])));
   $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); }));

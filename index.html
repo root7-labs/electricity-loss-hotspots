@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="/assets/steps.css?v=1">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/gridtrace.css?v=23">
+<link rel="stylesheet" href="/gridtrace.css?v=31">
 <script src="/assets/site.js" defer></script>
 <script src="/assets/scene.js" defer></script>
 </head>
@@ -105,12 +105,6 @@
           <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="q-results" aria-autocomplete="list" spellcheck="false" placeholder="Search a town, suburb or street">
           <ul class="ml-list" id="q-results" role="listbox" aria-label="Places" hidden></ul>
         </div>
-        <label for="q-radius" class="sr-only">How big an area</label>
-        <select class="pd-select" id="q-radius" title="How big an area">
-          <option value="1">2 km</option>
-          <option value="2" selected>4 km</option>
-          <option value="3">6 km</option>
-        </select>
       </form>
       <p class="gt-try" id="try"></p>
       <p class="pd-msg" id="area-status" role="status"></p>
@@ -135,15 +129,19 @@
       <div class="gt-stage" id="locate-body">
         <div class="gt-map">
           <div id="map" role="region" aria-label="Map of hotspots"></div>
+          <p class="gt-mapmsg" id="map-msg" role="status" hidden></p>
           <div class="gt-tools" role="toolbar" aria-label="Map view">
-            <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
-            <label class="gt-range">Strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Heatmap strength"></label>
-          </div>
-          <button class="btn btn-primary gt-check" id="check-here" type="button" hidden>Check this area</button>
-          <div class="gt-legend" id="legend" aria-label="Colour key">
-            <span class="gt-legend-bar"></span>
-            <span class="gt-legend-s"><span>Billed</span><span>Half not billed</span></span>
-            <span class="gt-legend-v"><span><i style="background:#7C3AED"></i>Problem found</span><span><i style="background:#0C1016"></i>Checked, fine</span></span>
+            <div class="gt-legend" id="legend" aria-label="Colour key" hidden>
+              <span class="gt-legend-bar"></span>
+              <span class="gt-legend-s"><span>Billed</span><span>Half not billed</span></span>
+              <span class="gt-legend-v"><span><i style="background:#7C3AED"></i>Problem found</span><span><i style="background:#0C1016"></i>Checked, fine</span></span>
+              <span class="gt-legend-nd"><i></i>No billing data</span>
+            </div>
+            <div class="gt-toolrow">
+              <button class="pd-btn gt-tool on" id="toggle-grid" type="button" aria-pressed="false" title="Keyboard shortcut: H">Hide heatmap</button>
+              <button class="pd-btn gt-tool" id="toggle-key" type="button" aria-expanded="false" aria-controls="legend">Key</button>
+              <label class="gt-range">Strength<input type="range" id="opacity" min="15" max="100" value="100" aria-label="Heatmap strength"></label>
+            </div>
           </div>
         </div>
         <aside class="gt-side" id="side" aria-label="Hotspot details">
@@ -310,6 +308,6 @@
 <script src="/config.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="/app.js?v=36"></script>
+<script type="module" src="/app.js?v=42"></script>
 </body>
 </html>

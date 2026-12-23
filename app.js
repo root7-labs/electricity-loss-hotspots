@@ -1017,6 +1017,7 @@ function initTeam() {
   state.team = t; store.set("gt_team", t);
   state.crewMode = !!(fromUrl && TEAM_RE.test(fromUrl));
   $("#crew-banner").hidden = !state.crewMode;
+  document.documentElement.classList.toggle("gt-crewmode", state.crewMode);
   $("#copy-crew-link").addEventListener("click", async (e) => {
     const btn = e.currentTarget, a = state.area;
     const u = `${location.origin}${location.pathname}?team=${state.team}${a ? `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}` : ""}`;
@@ -1215,4 +1216,4 @@ go(state.crewMode ? "crew" : "map");
 const fromHash = areaFromHash();
 const first = fromHash || store.get("gt_last_area", null) || DEFAULT_AREA;
 $("#q-radius").value = String(Math.min(3, Math.max(1, Math.round(first.r))));
-initMap().then(() => openArea(first.lat, first.lon, first.r, first.name || null, !!fromHash));
+initMap().then(() => openArea(first.lat, first.lon, first.r, first.name || null, !!fromHash && !state.crewMode));

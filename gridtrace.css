@@ -313,3 +313,6 @@
 #settings-wrap,.gt-sets{display:grid;grid-template-columns:repeat(2,minmax(0,16rem));gap:.4rem 1rem;align-items:end}
 .gt-sethint{grid-column:1/-1}
 @media (max-width:560px){#settings-wrap,.gt-sets{grid-template-columns:1fr}}
+
+/* crew link: only what a crew needs */
+.gt-crewmode #search,.gt-crewmode #try,.gt-crewmode .gt-top h1,.gt-crewmode #area-kpis,.gt-crewmode #tabs [data-tab=results],.gt-crewmode #tabs [data-tab=billing]{display:none!important}

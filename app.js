@@ -853,7 +853,7 @@ function selectCell(id, fly) {
   const c = state.cells.find((x) => x.id === id);
   if (!c || !mapReady()) return;
   state.selectedId = id;
-  if (state.mapKind === "gl") { state.map.getSource("sel")?.setData(selGeoJSON()); if (fly) state.map.flyTo({ center: [c.lon, c.lat], zoom: 16, speed: 0.9, offset: window.innerWidth <= 1000 ? [0, -80] : [0, 0] }); }
+  if (state.mapKind === "gl") { state.map.getSource("sel")?.setData(selGeoJSON()); if (fly) state.map.flyTo({ center: [c.lon, c.lat], zoom: 16, speed: 0.9, offset: window.innerWidth <= 1000 ? [0, -Math.round(($("#map").clientHeight || 500) * 0.3)] : [0, 0] }); }
   else { drawLeafletSel(); if (fly) state.map.flyTo([c.lat, c.lon], 16, { duration: 1 }); }
   if (fly) { state.suppressOffer = true; setTimeout(() => (state.suppressOffer = false), 1800); }
   $$("#hot-list button").forEach((li) => li.setAttribute("aria-pressed", String(li.dataset.cell === id)));

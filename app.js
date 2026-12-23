@@ -43,30 +43,27 @@ const state = {
   map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: "streets",
 };
 
-// ---------- steps (the same step-by-step layout as the other Root 7 tools) ----------
-const STEPS = ["Choose an area", "See the hotspots", "Send crews", "Use your billing"];
-const steps = { now: 1, seen: { 1: true } };
-function drawSteps() {
-  $("#steps").innerHTML = STEPS.map((t, i) => {
-    const n = i + 1, cls = n === steps.now ? "now" : steps.seen[n] ? "done" : "todo";
-    return `<li class="${cls}"><button type="button" data-go="${n}"${n === steps.now ? ' aria-current="step"' : ""}><b>${n}</b><span>${t}</span></button></li>`;
-  }).join("");
-  $("#where").textContent = `Step ${steps.now} of 4: ${STEPS[steps.now - 1]}`;
+// ---------- sections: Hotspots, Crew list, Results, Billing data ----------
+const TABS = ["map", "crew", "results", "billing"];
+function go(tab, scroll = false) {
+  if (!TABS.includes(tab)) tab = "map";
+  state.tab = tab;
+  TABS.forEach((t) => { $("#t-" + t).hidden = t !== tab; });
+  $$("#tabs [data-tab]").forEach((b) => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  if (tab !== "map") { const card = $("#cell-card"); if (card && !card.hidden && window.innerWidth <= 1000) hideCard(); }
+  if (tab === "map") setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); if (!state.selectedId) drawArea(true); } }, 60);
+  if (scroll) { const t = $("#tabs"), top = t.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 72) - 8; if (scrollY > top) scrollTo({ top, behavior: "smooth" }); }
 }
-function go(n, focus = false) {
-  steps.now = n; steps.seen[n] = true;
-  for (let i = 1; i <= 4; i++) $("#s" + i).hidden = i !== n;
-  drawSteps();
-  if (n === 2) setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); drawArea(!state.selectedId); } }, 60);
-  if (focus) { $("#h" + n).focus({ preventScroll: true }); $("#steps").scrollIntoView({ behavior: "smooth", block: "start" }); }
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab, true); });
+// Bring the map into view under the sticky section bar, for phones where the list sits below the map.
+function showMap() {
+  const el = $("#locate-body"); if (!el) return;
+  const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 72;
+  const top = el.getBoundingClientRect().top + scrollY - hh - $("#tabs").offsetHeight - 12;
+  if (Math.abs(scrollY - top) > 40) scrollTo({ top, behavior: "smooth" });
 }
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(+b.dataset.go, true); });
-const goTo = (id) => {
-  if (id === "step-map") return go(2, true);
-  if (id === "locate-body") { if (steps.now !== 2) go(2); return setTimeout(() => $("#locate-body").scrollIntoView({ behavior: "smooth", block: "start" }), 80); }
-  if (id === "step-billing") return go(4, true);
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-};
+const goTo = (id) => { if (id === "step-billing") return go("billing", true); go("map", true); };
+
 const tiles = (arr) => arr.map(([v, l]) => `<li><b>${v}</b><span>${l}</span></li>`).join("");
 
 // ---------- municipal data ----------
@@ -80,51 +77,12 @@ async function fetchAll(table, select) {
   }
   return out;
 }
-async function loadFinance() {
-  const [finance, runs] = await Promise.all([
-    fetchAll("elh_municipal_finance", "*"),
-    sb.from("elh_ingest_runs").select("job,status,finished_at").eq("status", "ok").order("id", { ascending: false }).limit(40),
-  ]);
-  state.finance = finance;
-  const last = (job) => (runs.data || []).find((r) => r.job === job)?.finished_at;
-  $("#screen-source").textContent = `National Treasury, Municipal Money · audited actuals · read ${dDate(last("treasury"))}`;
-  $("#data-fresh").textContent = `Municipal figures read from National Treasury on ${dDate(last("treasury"))}. South African place names read from OpenStreetMap on ${dDate(last("places"))}. Buildings and streets are read from OpenStreetMap the first time anyone opens an area, then kept for 30 days.`;
-}
 
-// ---------- 1. screen ----------
-function initScreen() {
-  const years = [...new Set(state.finance.map((r) => r.fin_year))].sort((a, b) => b - a);
-  $("#f-year").innerHTML = years.map((y) => `<option value="${y}">${fyLabel(y)}</option>`).join("");
-  const provs = [...new Set(state.finance.map((r) => r.province).filter(Boolean))].sort();
-  $("#f-prov").innerHTML += provs.map((p) => `<option>${esc(p)}</option>`).join("");
-  ["#f-year", "#f-prov", "#f-show"].forEach((s) => $(s).addEventListener("change", renderScreen));
-  renderScreen();
-}
 
-function screenRows(year) {
-  const rows = state.finance.filter((r) => r.fin_year === year && r.category !== "C");
-  const both = rows.filter((r) => r.elec_billed_zar > 0 && r.bulk_purchases_zar > 0).map((r) => ({ ...r, ratio: r.bulk_purchases_zar / r.elec_billed_zar }));
-  const comparable = both.filter((r) => r.ratio >= 0.4 && r.ratio <= 2.5);
-  const mid = median(comparable.map((r) => r.ratio));
-  comparable.forEach((r) => { r.gap = Math.max(0, r.bulk_purchases_zar / mid - r.elec_billed_zar); });
-  return { comparable, mid, left: both.length - comparable.length };
-}
-function renderScreen() {
-  const year = +$("#f-year").value, prov = $("#f-prov").value, show = $("#f-show").value;
-  const { comparable, mid, left } = screenRows(year);
-  const pool = comparable.filter((r) => !prov || r.province === prov);
-  const over = pool.filter((r) => r.ratio > 1).length;
-  const gapSum = pool.reduce((s, r) => s + r.gap, 0);
-  $("#screen-kpis").innerHTML = tiles([
-    [`${over} of ${pool.length}`, `paid more for bulk electricity than they billed in ${fyLabel(year)}`],
-    [`R${mid.toFixed(2)}`, "middle value: bulk electricity bought for every R1 billed"],
-    [fmtR(gapSum), "more would be billed if each matched the middle value"],
-  ]);
-  const sorted = [...pool].sort((a, b) => (show === "rand" ? b.gap - a.gap : b.ratio - a.ratio));
-  $("#rank-table tbody").innerHTML = sorted.slice(0, 15).map((r, i) => `<tr><td>${i + 1}</td><td class="l">${esc(r.name)}</td><td class="l">${esc(r.province)}</td>
-      <td>${fmtR(r.elec_billed_zar)}</td><td>${fmtR(r.bulk_purchases_zar)}</td><td><b class="${r.ratio > 1 ? "gt-over" : ""}">R${r.ratio.toFixed(2)}</b></td></tr>`).join("");
-  $("#rank-note").textContent = `Top 15 shown. ${left} municipalities left out because the two figures are too far apart to compare (below R0.40 or above R2.50 per R1 billed). District municipalities are not shown. Audited actuals as reported to National Treasury; not checked against annual financial statements.`;
-}
+
+
+
+
 
 // ---------- 2. locate: search ----------
 let searchTimer = null, searchSeq = 0;
@@ -147,7 +105,7 @@ function initSearch() {
   });
   document.addEventListener("click", (e) => { if (!e.target.closest(".gt-search")) list.hidden = true; });
   const tries = [["Kroonstad", -27.6505, 27.2340], ["Soshanguve", -25.5260, 28.1000], ["Mthatha", -31.5890, 28.7840], ["Upington", -28.4480, 21.2560], ["Stellenbosch", -33.9350, 18.8600]];
-  $("#try").innerHTML = "Or try " + tries.map(([n], i) => `<button type="button" data-try="${i}">${n}</button>`).join("");
+  $("#try").innerHTML = "Try " + tries.map(([n], i) => `<button type="button" data-try="${i}">${n}</button>`).join("");
   $$("[data-try]").forEach((b) => b.addEventListener("click", () => { const [n, la, lo] = tries[+b.dataset.try]; $("#q").value = n; openArea(la, lo, +$("#q-radius").value, n); }));
 }
 async function searchPlaces(v, includeStreets = false) {
@@ -496,10 +454,10 @@ async function openArea(lat, lon, r, name, scroll = true) {
     setProgress("");
     renderSide();
     drawArea(true);
-    resetCard();
+    hideCard();
     setHashForArea();
     renderAct();
-    if (scroll) goTo("step-map");
+    if (scroll) go("map");
     store.set("gt_last_area", { lat: a.lat, lon: a.lon, r: a.radius_km, name: state.areaName });
   } catch (e) {
     console.error(e);
@@ -513,40 +471,36 @@ function setHashForArea() {
 function renderSide() {
   const a = state.area;
   $("#area-title").textContent = state.areaName;
-  $("#area-sub").textContent = `An area ${a.radius_km * 2} km across${a.centre_place && a.centre_place !== state.areaName ? `, centred on ${a.centre_place}` : ""}. ${a.bsrc === "overture" ? "Buildings counted from Overture Maps (OpenStreetMap, Microsoft and Google), streets from OpenStreetMap" : "Buildings and streets read from OpenStreetMap"} on ${dDate(a.retrieved_at)}.`;
-  const gapAll = state.cells.reduce((s, c) => s + c.gapK, 0);
-  const randHot = state.hot.reduce((s, c) => s + c.gapR, 0);
-  $("#area-kpis").innerHTML = tiles([
-    [fmtN(a.buildings), "buildings counted"],
-    [fmtN(state.hot.length), `hotspots, out of ${fmtN(state.cells.length)} built-up blocks`],
-    [fmtR(randHot), "a year at stake in those hotspots"],
-    [fmtKwh(gapAll), "of expected electricity not billed in a year"],
-  ]);
+  $("#area-sub").textContent = `${a.radius_km * 2} km across · ${fmtN(a.buildings)} buildings · ${a.bsrc === "overture" ? "Overture Maps" : "OpenStreetMap"}, ${dDate(a.retrieved_at)}`;
   const thin = a.buildings < 150 * a.radius_km * a.radius_km;
   const cov = $("#coverage-note");
   cov.hidden = !thin;
-  cov.innerHTML = thin ? (a.bsrc === "overture" ? `<span><b>Few buildings here.</b> This looks like a farming, open or newly built area. Satellite outlines can miss very new or very small structures.</span>` : `<span><b>Few buildings are mapped here.</b> OpenStreetMap may be missing buildings in this area, which is common in rural and informal areas, so hotspots will be undercounted.</span>`) : "";
+  cov.textContent = thin ? (a.bsrc === "overture" ? "Few buildings here: a farming, open or newly built area." : "Few buildings are mapped here, so hotspots may be undercounted.") : "";
   renderBillingBanner();
-  $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 10).map((c, i) => `
-    <li><button type="button" data-cell="${c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${c.n} buildings · ${state.billing && !c.accounts ? "no accounts in your file" : `${Math.round(c.gapPct)}% not billed`}${latestVisit(c.id) ? " · <b class=\"gt-chk\">checked</b>" : ""}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></button></li>`).join("")
-    : `<li class="gt-none">No hotspots in this area with the current billing.</li>`;
+  $("#hot-list").innerHTML = state.hot.length ? state.hot.slice(0, 40).map((c, i) => `
+    <li><button type="button" data-cell="${c.id}" aria-pressed="${state.selectedId === c.id}"><span class="gt-n">${i + 1}</span><span class="gt-t">${esc(placeName(c))}<small>${state.billing && !c.accounts ? "no accounts in your file" : `<span class="gt-mbar" aria-hidden="true"><i style="width:${Math.min(100, c.gapPct)}%"></i></span>${Math.round(c.gapPct)}% not billed`}${latestVisit(c.id) ? ` · <b class="gt-chk">checked</b>` : ""}</small></span><span class="gt-r">${fmtR(c.gapR / 12)}</span></button></li>`).join("")
+    : `<li class="gt-none">No hotspots in this area.</li>`;
   $$("#hot-list button[data-cell]").forEach((b) => b.addEventListener("click", () => selectCell(b.dataset.cell, true)));
+  renderKpis();
+}
+function renderKpis() {
+  const lossM = state.hot.reduce((s, c) => s + c.gapR, 0) / 12;
+  const checked = state.jobs.filter((j) => latestVisit(j.id)).length;
+  const rec = allVisits().reduce((s, v) => s + recoveredMonth(v), 0);
+  const smp = state.sampleVisits ? " (sample)" : "";
+  $("#area-kpis").innerHTML = [
+    ["hot", "g-rand", state.area ? fmtR(lossM) : "–", "lost a month in hotspots", "map"],
+    ["hot", "g-pin", state.area ? fmtN(state.hot.length) : "–", `hotspots in ${state.areaName || "this area"}`, "map"],
+    ["ok", "g-list", `${checked} of ${state.jobs.length}`, "crew jobs checked", "crew"],
+    ["", "g-check", fmtR(rec), `recovered a month${smp}`, "results"],
+  ].map(([cls, ic, v, l, tab]) => `<li class="${cls}"><button type="button" data-tab="${tab}"><svg aria-hidden="true"><use href="#${ic}"/></svg><span><b>${v}</b><span>${esc(l)}</span></span></button></li>`).join("");
+  $("#tab-crew-n").textContent = state.jobs.length || "";
 }
 function renderBillingBanner() {
-  const b = state.billing, el = $("#billing-banner");
-  if (!b) {
-    el.hidden = true;
-    $("#chip-billing").textContent = "This demo uses sample billing.";
-    $("#data-note-text").textContent = "The buildings, streets and place names are real, from Overture Maps and OpenStreetMap. The billing figures are made up until you load the municipality's own file in step 4.";
-    $("#verdict-tag").textContent = "This area · sample billing";
-  } else {
-    el.hidden = false;
-    el.className = "pd-note";
-    el.innerHTML = `<span><b>Your billing file: ${esc(b.name)}.</b> ${fmtN(b.inArea)} accounts fall in this area${b.outArea ? ` and ${fmtN(b.outArea)} outside it` : ""}. The file stays on this computer and is not uploaded.</span>`;
-    $("#chip-billing").textContent = "These hotspots use your own billing file.";
-    $("#data-note-text").textContent = `The buildings and streets come from OpenStreetMap. The billing comes from ${b.name}, read on this computer only.`;
-    $("#verdict-tag").textContent = "This area · your billing";
-  }
+  const b = state.billing, pill = $("#billing-pill");
+  pill.textContent = b ? "Your billing" : "Sample billing";
+  pill.classList.toggle("real", !!b);
+  pill.title = b ? `${b.name}: ${fmtN(b.inArea)} accounts in this area. The file stays on this device.` : "Made-up billing until you load the municipality's file under Billing data";
   $("#billing-clear").hidden = !b;
 }
 
@@ -718,8 +672,7 @@ function refreshAfterChange() {
 
 // ---------- map ----------
 function hasWebGL() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
-const GIBS_LIGHTS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png";
-const ATTRIB = "Buildings: Overture Maps Foundation, © OpenStreetMap contributors, Microsoft, Google (ODbL) · Streets © OpenStreetMap contributors · Night lights: NASA Black Marble (GIBS)";
+const ATTRIB = "Buildings: Overture Maps Foundation, © OpenStreetMap contributors, Microsoft, Google (ODbL) · Streets © OpenStreetMap contributors";
 const STYLES = { dark: "https://tiles.openfreemap.org/styles/dark", streets: "https://tiles.openfreemap.org/styles/liberty" };
 const gapColor = ["interpolate", ["linear"], ["get", "gap"], 0, "#2c4a43", 12, "#3f6f5f", 25, "#f2b45a", 50, "#e8603c"];
 const square = (c) => [[[c.west, c.south], [c.east, c.south], [c.east, c.north], [c.west, c.north], [c.west, c.south]]];
@@ -748,8 +701,6 @@ const fillOpacityExpr = () => ["*", state.opacity, ["interpolate", ["linear"], [
 function addOverlaysGL() {
   const map = state.map;
   if (!map || map.getSource("cells")) return;
-  map.addSource("lights", { type: "raster", tileSize: 256, maxzoom: 8, tiles: [GIBS_LIGHTS] });
-  map.addLayer({ id: "lights", type: "raster", source: "lights", paint: { "raster-opacity": 0.75 }, layout: { visibility: $("#lyr-lights").checked ? "visible" : "none" } });
   map.addSource("cells", { type: "geojson", data: cellsGeoJSON() });
   map.addLayer({ id: "cells-fill", type: "fill", source: "cells", paint: { "fill-color": gapColor, "fill-opacity": fillOpacityExpr() }, layout: { visibility: state.gridOn ? "visible" : "none" } });
   map.addLayer({ id: "cells-line", type: "line", source: "cells", paint: { "line-color": "rgba(12,16,22,0.22)", "line-width": 0.6 }, layout: { visibility: state.gridOn ? "visible" : "none" } });
@@ -801,7 +752,6 @@ function initLeaflet() {
   L.control.zoom({ position: "bottomright" }).addTo(map);
   map.attributionControl.setPrefix(false);
   state.baseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: "base-streets", attribution: "Map © OpenStreetMap contributors" }).addTo(map);
-  state.lightsLayer = L.tileLayer(GIBS_LIGHTS, { maxNativeZoom: 8, maxZoom: 19, opacity: 0.75, attribution: "Night lights: NASA Black Marble (GIBS)" });
   map.on("moveend", offerCheckHere);
   watchMapSize();
 }
@@ -881,68 +831,69 @@ function setBase(b) {
   if (state.mapKind === "gl") state.map.setStyle(STYLES[b]);
   else { const el = state.baseLayer.getContainer(); el.classList.toggle("base-dark", b === "dark"); el.classList.toggle("base-streets", b !== "dark"); drawLeafletSel(); }
 }
-function setLights(on) {
-  if (!mapReady()) return;
-  const map = state.map;
-  if (state.mapKind === "gl") { if (map.getLayer("lights")) map.setLayoutProperty("lights", "visibility", on ? "visible" : "none"); }
-  else { if (on) state.lightsLayer.addTo(map); else map.removeLayer(state.lightsLayer); if (state.gridLayer && map.hasLayer(state.gridLayer)) state.gridLayer.bringToFront(); }
-}
+
 function wireMapControls() {
   if (state.wired) return; state.wired = true;
   $("#toggle-grid").addEventListener("click", () => setGrid(!state.gridOn));
   $("#opacity").addEventListener("input", (e) => setOpacity(+e.target.value / 100));
-  $("#lyr-lights").addEventListener("change", (e) => setLights(e.target.checked));
   $("#check-here").addEventListener("click", () => { const c = state.map.getCenter(); $("#q").value = ""; openArea(c.lat, c.lng, +$("#q-radius").value, null); });
   document.addEventListener("keydown", (e) => { if (e.key && e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.target.closest("input, textarea, select")) setGrid(!state.gridOn); });
 }
 
-// ---------- block card (light answer card under the map) ----------
-function resetCard() {
-  $("#cell-card").innerHTML = `<p class="gt-empty">Pick a block on the map, or a hotspot in the list, to see its streets, directions and figures here.</p>`;
+// ---------- hotspot card: beside the map on computers, a sheet over the map on phones ----------
+function hideCard() {
+  const card = $("#cell-card"); if (!card) return;
+  card.hidden = true; card.innerHTML = "";
+  state.selectedId = null;
+  if (mapReady()) { if (state.mapKind === "gl") state.map.getSource("sel")?.setData(selGeoJSON()); else drawLeafletSel(); }
+  $$("#hot-list button").forEach((b) => b.setAttribute("aria-pressed", "false"));
 }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#cell-card").hidden && !e.target.closest("input, textarea, select")) hideCard(); });
 function selectCell(id, fly) {
   const c = state.cells.find((x) => x.id === id);
   if (!c || !mapReady()) return;
   state.selectedId = id;
-  if (state.mapKind === "gl") { state.map.getSource("sel")?.setData(selGeoJSON()); if (fly) state.map.flyTo({ center: [c.lon, c.lat], zoom: 16, speed: 0.9 }); }
+  if (state.mapKind === "gl") { state.map.getSource("sel")?.setData(selGeoJSON()); if (fly) state.map.flyTo({ center: [c.lon, c.lat], zoom: 16, speed: 0.9, offset: window.innerWidth <= 1000 ? [0, -80] : [0, 0] }); }
   else { drawLeafletSel(); if (fly) state.map.flyTo([c.lat, c.lon], 16, { duration: 1 }); }
   if (fly) { state.suppressOffer = true; setTimeout(() => (state.suppressOffer = false), 1800); }
   $$("#hot-list button").forEach((li) => li.setAttribute("aria-pressed", String(li.dataset.cell === id)));
-  const isHot = c.n >= 12 && c.gapPct >= 30;
-  const job = state.jobs.find((j) => j.id === id);
+  const isHot = c.n >= 12 && c.gapPct >= 30, job = state.jobs.find((j) => j.id === id), v = latestVisit(id);
+  const billed = Math.max(0, Math.min(100, 100 - c.gapPct)), smp = state.billing ? "" : " (sample)";
   const card = $("#cell-card");
+  card.hidden = false;
   card.innerHTML = `
-    <div class="ml-cardtop"><span class="ml-badge ${isHot ? "high" : "none"}">${isHot ? "Hotspot" : "Not a hotspot"}</span>${latestVisit(c.id) ? `<span class="ml-badge gt-checked">Checked ${shortDate(latestVisit(c.id).created_at)}</span>` : ""}
-      <h2>${esc(placeName(c))}</h2>
-      <p class="ml-meta">A block of about 280 m by 250 m${state.areaName ? ` in ${esc(state.areaName)}` : ""}. Reference ${gridRef(c)}.</p></div>
-    <div class="gt-find">
-      <h3>How to find it</h3>
-      <p><b>GPS point at the centre:</b> ${gps(c)} <button class="ml-copy" type="button" data-copy="${gps(c)}">Copy</button></p>
-      ${c.ad ? `<p><b>Nearest house number on the map:</b> ${esc(c.ad)}</p>` : ""}
-      ${c.st.length ? `<p><b>Streets in this block:</b> ${esc(c.st.join(", "))}</p>` : `<p>No street names are mapped in this block, so use the GPS point.</p>`}
-      <div class="pd-btns"><a class="btn btn-primary" href="${gmaps(c.lat, c.lon)}" target="_blank" rel="noopener">Directions in Google Maps</a></div>
+    <div class="gt-cardbar"><button class="gt-back" type="button" data-close>← All hotspots</button><span class="gt-badge ${isHot ? "" : "none"}">${isHot ? "Hotspot" : "Not a hotspot"}</span>${v ? `<span class="gt-badge chk">Checked ${shortDate(v.created_at)}</span>` : ""}<button class="gt-x" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#g-x"/></svg></button></div>
+    <h2>${esc(placeName(c))}</h2>
+    <p class="gt-sub">${state.areaName ? `${esc(state.areaName)} · ` : ""}block ${gridRef(c)}</p>
+    <div class="gt-loss"><b>${fmtR(c.gapR / 12)}</b><span>lost a month, estimated${smp}</span></div>
+    <div class="gt-gap"><div class="gt-gapbar" role="img" aria-label="${Math.round(c.gapPct)}% of expected electricity not billed"><i class="b" style="width:${billed}%"></i><i class="u" style="width:${100 - billed}%"></i></div>
+      <div class="gt-gapkey"><span>Billed <b>${Math.round(billed)}%</b></span><span>Not billed <b>${Math.round(c.gapPct)}%</b></span></div></div>
+    <div class="gt-icons"><span><svg aria-hidden="true"><use href="#g-home"/></svg><b>${c.n}</b> buildings</span><span><svg aria-hidden="true"><use href="#g-meter"/></svg><b>${fmtN(c.accounts)}</b> accounts${smp}</span></div>
+    ${state.billing && !c.accounts ? `<ul class="gt-flags"><li><b>No accounts</b> from your file here. Check whether Eskom supplies it, or whether locations are missing.</li></ul>` : ""}
+    ${state.billing && (c.zero || c.disc || c.est) ? `<ul class="gt-flags">${c.zero ? `<li><b>${c.zero}</b> bought or billed nothing in 12 months</li>` : ""}${c.disc ? `<li><b>${c.disc}</b> disconnected or blocked</li>` : ""}${c.est ? `<li><b>${c.est}</b> mostly estimated readings</li>` : ""}</ul>` : ""}
+    <div class="gt-acts3">
+      <a class="gt-act main" href="${gmaps(c.lat, c.lon)}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#g-dir"/></svg>Directions</a>
+      <button class="gt-act${job ? " done" : ""}" type="button" id="add-job"${job ? " disabled" : ""}><svg aria-hidden="true"><use href="#${job ? "g-check" : "g-plus"}"/></svg>${job ? "On crew list" : "Add to crew list"}</button>
+      <button class="gt-act" type="button" id="open-visit"><svg aria-hidden="true"><use href="#g-cam"/></svg>Record visit</button>
     </div>
-    <div class="ml-fact"><span class="ml-txt">Estimated loss a month<small>${fmtR(c.gapR)} a year, at R${state.settings.tariff.toFixed(2)} per kWh</small></span><span class="ml-num">${fmtR(c.gapR / 12)}</span></div>
-    <div class="ml-fact"><span class="ml-txt">Expected electricity not billed</span><span class="ml-num">${Math.round(c.gapPct)}<small>%</small></span></div>
-    <div class="gt-mini">
-      <div><span>Buildings</span><b>${c.n}</b></div>
-      <div><span>Accounts billed${state.billing ? "" : " (sample)"}</span><b>${fmtN(c.accounts)}</b></div>
-      <div><span>Expected a year</span><b>${fmtKwh(c.exp12)}</b></div>
-      <div><span>Billed a year${state.billing ? "" : " (sample)"}</span><b>${fmtKwh(c.billed12)}</b></div>
-    </div>
-    ${state.billing && !c.accounts ? `<ul class="gt-flags"><li><b>No accounts</b> from your file fall in this block. Check first whether Eskom supplies it directly, or whether its accounts are missing a location.</li></ul>` : ""}
-    ${state.billing && (c.zero || c.disc || c.est) ? `<ul class="gt-flags">${c.zero ? `<li><b>${c.zero}</b> accounts here billed or bought nothing in 12 months</li>` : ""}${c.disc ? `<li><b>${c.disc}</b> disconnected or blocked accounts</li>` : ""}${c.est ? `<li><b>${c.est}</b> accounts mostly on estimated readings</li>` : ""}</ul>` : ""}
-    ${c.months ? `<h3>Month by month${state.billing ? "" : " (sample)"}</h3><p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, ${state.billing ? `${esc(state.billing.months[0])} to ${esc(state.billing.months[11])}` : "July 2025 to June 2026"}</p>${barChart(c)}` : ""}
+    <div id="visit-slot"></div>
     ${visitsHere(c)}
-    <div class="pd-btns gt-cardbtns"><button class="btn btn-primary" type="button" id="open-visit">Record a crew visit</button><button class="btn ${job ? "btn-ghost" : "btn-primary"}" type="button" id="add-job" ${job ? "disabled" : ""}>${job ? "On the inspection list" : "Add to the inspection list"}</button></div>
-    <div id="visit-slot"></div>`;
+    <details class="gt-more"><summary>Streets, GPS and monthly use</summary>
+      <p><b>GPS:</b> ${gps(c)}<button class="ml-copy" type="button" data-copy="${gps(c)}">Copy</button></p>
+      ${c.ad ? `<p><b>Nearest house number:</b> ${esc(c.ad)}</p>` : ""}
+      <p>${c.st.length ? `<b>Streets:</b> ${esc(c.st.join(", "))}` : "No street names are mapped here. Use the GPS point."}</p>
+      <p><b>Expected a year:</b> ${fmtKwh(c.exp12)} · <b>Billed${smp}:</b> ${fmtKwh(c.billed12)}</p>
+      ${c.months ? `<p class="gt-cap"><i class="e"></i>Expected <i class="b"></i>Billed, ${state.billing ? `${esc(state.billing.months[0])} to ${esc(state.billing.months[11])}` : "July 2025 to June 2026"}</p>${barChart(c)}` : ""}
+    </details>`;
+  card.scrollTop = 0;
+  $$("[data-close]", card).forEach((b) => b.addEventListener("click", hideCard));
   $("[data-copy]", card).addEventListener("click", (e) => { navigator.clipboard?.writeText(e.target.dataset.copy); e.target.textContent = "Copied"; });
   const btn = $("#add-job");
-  if (!job) btn.addEventListener("click", () => { addJob(c); btn.textContent = "Added to the inspection list"; btn.disabled = true; btn.className = "btn btn-ghost"; renderAct(); });
+  if (!job) btn.addEventListener("click", () => { addJob(c); btn.classList.add("done"); btn.disabled = true; btn.innerHTML = `<svg aria-hidden="true"><use href="#g-check"/></svg>On crew list`; toast("Added to the crew list"); });
   const tgt = { id: c.id, lat: c.lat, lon: c.lon, place: placeName(c), area: state.areaName };
   $("#open-visit").addEventListener("click", () => openVisitForm(tgt, $("#visit-slot"), $("#open-visit")));
   if (state.visitFormFor === id) openVisitForm(tgt, $("#visit-slot"), $("#open-visit"));
-  if (fly && window.innerWidth < 900) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (fly && window.innerWidth <= 1000) showMap();
 }
 function barChart(c) {
   const W = 298, H = 96, pad = 4, n = 12, bw = (W - pad * 2) / n;
@@ -955,55 +906,84 @@ function barChart(c) {
 }
 
 // ---------- 3. act ----------
-function addJob(c) {
-  if (state.jobs.some((j) => j.id === c.id)) return;
-  state.jobs.push({ id: c.id, place: placeName(c), streets: c.st, suburb: c.pl, address: c.ad, ref: gridRef(c), area: state.areaName,
-    lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), n: c.n, gapPct: Math.round(c.gapPct), gapR: Math.round(c.gapR),
-    sample: !state.billing, status: "Planned", note: "", added: new Date().toISOString() });
+// The crew list is shared through the team code, so the planner's computer and the crews' phones see the same jobs.
+const jobFromRow = (r) => ({ dbid: r.id, id: r.cell_id, place: r.place, streets: r.streets ? r.streets.split("; ") : [], suburb: r.suburb, address: r.address, ref: r.ref, area: r.area,
+  lat: r.lat, lon: r.lon, n: r.n, gapPct: r.gap_pct, gapR: +r.gap_r || 0, sample: r.sample, added: r.created_at });
+const cut = (v, n) => (v == null ? null : String(v).slice(0, n));
+const jobRow = (j) => ({ team: state.team, cell_id: j.id, area: cut(j.area, 120), place: cut(j.place, 200), streets: cut((j.streets || []).join("; "), 300), suburb: cut(j.suburb, 120), address: cut(j.address, 160), ref: cut(j.ref, 20),
+  lat: +(+j.lat).toFixed(6), lon: +(+j.lon).toFixed(6), n: Math.round(j.n || 0), gap_pct: Math.max(0, Math.min(100, Math.round(j.gapPct || 0))), gap_r: Math.max(0, Math.round(j.gapR || 0)), sample: !!j.sample });
+async function loadJobs(retry = true) {
+  const { data, error } = await sb.rpc("gt_team_jobs", { p_team: state.team });
+  if (error) { console.warn(error); return; }
+  const cloud = (data || []).map(jobFromRow);
+  const localOnly = state.jobs.filter((j) => !j.dbid && !cloud.some((c) => c.id === j.id));
+  if (localOnly.length && retry) {
+    const { error: e2 } = await sb.from("gt_jobs").insert(localOnly.map(jobRow));
+    if (e2 && e2.code !== "23505") console.warn(e2);
+    return loadJobs(false);
+  }
+  state.jobs = cloud.concat(localOnly);
   store.set("gt_jobs", state.jobs);
+  renderAct();
+  if (state.area) renderSide();
+  if (state.selectedId && !$("#cell-card").hidden && !$("#visit-form")) selectCell(state.selectedId, false);
+}
+async function addJob(c) {
+  if (state.jobs.some((j) => j.id === c.id)) return;
+  const j = { id: c.id, place: placeName(c), streets: c.st, suburb: c.pl, address: c.ad, ref: gridRef(c), area: state.areaName,
+    lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), n: c.n, gapPct: Math.round(c.gapPct), gapR: Math.round(c.gapR), sample: !state.billing, added: new Date().toISOString() };
+  state.jobs.push(j); store.set("gt_jobs", state.jobs); renderAct();
+  const { error } = await sb.from("gt_jobs").insert(jobRow(j));
+  if (error && error.code !== "23505") { console.warn(error); toast("The job is on this device only for now. Check the signal."); return; }
+  loadJobs(false);
+}
+async function removeJob(j) {
+  state.jobs = state.jobs.filter((x) => x !== j); store.set("gt_jobs", state.jobs); renderAct();
+  if (state.area) renderSide();
+  if (j.dbid) { const { error } = await sb.rpc("gt_delete_job", { p_team: state.team, p_id: j.dbid }); if (error) console.warn(error); }
 }
 function renderAct() {
-  state.jobs.sort((x, y) => (y.gapR || 0) - (x.gapR || 0));
+  // what more crew work could recover (Results)
   const topN = 15, rec = +$("#rec").value / 100;
   $("#rec-label").textContent = `${Math.round(rec * 100)}%`;
   $("#topn-label").textContent = topN;
   const top = state.hot.slice(0, topN);
   const stake = top.reduce((s, c) => s + c.gapR, 0), kwh = top.reduce((s, c) => s + c.gapK, 0);
-  $("#act-area").textContent = state.area ? `For ${state.areaName}, using ${state.billing ? "your billing file" : "sample billing"}.` : "Choose an area first.";
-  $("#act-kpis").innerHTML = tiles([
-    [fmtR(stake), `a year at stake in the top ${top.length} hotspots`],
-    [fmtR(stake * rec), "a year recovered at this rate"],
-    [fmtKwh(kwh * rec), "a year billed again"],
-  ]);
-  $("#tariff-note").textContent = `Uses R${state.settings.tariff.toFixed(2)} per kWh${state.settings.tariff === TARIFF_DEFAULT ? ` (${TARIFF_SOURCE})` : ""} and ${state.settings.kwh} kWh per building a month. You can change both in step 4.`;
-  renderVisits();
-  const sugg = top.filter((c) => !state.jobs.some((j) => j.id === c.id)).slice(0, 8);
-  const rowsJobs = state.jobs.map((j, i) => `<tr>
-      <td class="l"><b>${esc(j.place)}</b><small>${esc(j.area)} · GPS ${j.lat.toFixed(5)}, ${j.lon.toFixed(5)}${j.address ? ` · near ${esc(j.address)}` : ""}</small></td>
-      <td>${j.n}</td><td>${j.gapPct}%${j.sample ? "<small>sample</small>" : ""}</td><td>${fmtR(j.gapR / 12)}</td>
-      <td class="l gt-status">${jobStatus(j)}</td>
-      <td class="l gt-acts"><a class="pd-btn" href="${gmaps(j.lat, j.lon)}" target="_blank" rel="noopener">Directions</a><button class="pd-btn on" type="button" data-visit="${i}">Record visit</button><button class="pd-btn" type="button" data-goto="${i}">Show on map</button><button class="pd-btn quiet" type="button" data-del="${i}">Remove</button></td>
-      <td class="gt-vcell" data-vslot="${i}"></td></tr>`).join("");
-  const rowsSugg = sugg.map((c) => `<tr class="gt-sugg">
-      <td class="l"><b>${esc(placeName(c))}</b><small>${esc(state.areaName)} · GPS ${gps(c)}</small></td>
-      <td>${c.n}</td><td>${Math.round(c.gapPct)}%</td><td>${fmtR(c.gapR / 12)}</td>
-      <td class="l"><span class="pd-tag">Suggested</span></td>
-      <td class="l gt-acts"><button class="pd-btn on" type="button" data-add="${c.id}">Add to list</button><button class="pd-btn" type="button" data-gotocell="${c.id}">Show on map</button></td></tr>`).join("");
-  $("#job-table tbody").innerHTML = (rowsJobs + rowsSugg) || `<tr><td colspan="6" class="l">Choose an area in step 1 to see suggested jobs.</td></tr>`;
-  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} on the list. The list is saved in this browser.` : "Nothing on the list yet. Add the suggested hotspots below, or any block from the map.";
+  $("#act-kpis").innerHTML = [["g-rand", fmtR(stake / 12), `a month at stake in the top ${top.length}`], ["g-check", fmtR(stake * rec / 12), "a month recovered at this rate"], ["g-bolt", fmtKwh(kwh * rec), "a year billed again"]]
+    .map(([ic, v, l]) => `<li><svg aria-hidden="true"><use href="#${ic}"/></svg><span><b>${v}</b><span>${l}</span></span></li>`).join("");
+  $("#tariff-note").textContent = `${state.areaName || "This area"}, ${state.billing ? "your billing" : "sample billing"}. R${state.settings.tariff.toFixed(2)} per kWh and ${state.settings.kwh} kWh per building a month, both set under Billing data.`;
+
+  // crew list
+  state.jobs.sort((x, y) => (y.gapR || 0) - (x.gapR || 0));
+  $("#job-list").innerHTML = state.jobs.length ? state.jobs.map((j, i) => `
+    <li class="gt-job">
+      <div class="gt-jobtop"><span class="gt-n">${i + 1}</span><div><b>${esc(j.place)}</b><small>${esc(j.area || "")}${j.address ? ` · near ${esc(j.address)}` : ""}${j.sample ? " · sample billing" : ""}</small></div><span class="gt-r">${fmtR((j.gapR || 0) / 12)}<small>a month</small></span></div>
+      <div class="gt-jobstat gt-status">${jobStatus(j)}</div>
+      <div class="gt-jobacts"><a class="pd-btn" href="${gmaps(+j.lat, +j.lon)}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#g-dir"/></svg>Directions</a><button class="pd-btn on" type="button" data-visit="${i}"><svg aria-hidden="true"><use href="#g-cam"/></svg>Record visit</button><button class="pd-btn" type="button" data-goto="${i}"><svg aria-hidden="true"><use href="#g-map"/></svg>Map</button>${state.crewMode ? "" : `<button class="pd-btn quiet" type="button" data-del="${i}">Remove</button>`}</div>
+      <div class="gt-vcell" data-vslot="${i}"></div>
+    </li>`).join("") : `<li class="gt-empty2">No jobs yet. Add hotspots from the map, or add the worst five below.</li>`;
+  const sugg = state.hot.filter((c) => !state.jobs.some((j) => j.id === c.id)).slice(0, 6);
+  $("#sugg-wrap").hidden = !sugg.length || state.crewMode;
+  $("#sugg-list").innerHTML = sugg.map((c) => `
+    <li class="gt-job"><div class="gt-jobtop"><span class="gt-n">+</span><div><b>${esc(placeName(c))}</b><small>${c.n} buildings · ${Math.round(c.gapPct)}% not billed</small></div><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></div>
+      <div class="gt-jobacts"><button class="pd-btn on" type="button" data-add="${c.id}"><svg aria-hidden="true"><use href="#g-plus"/></svg>Add</button><button class="pd-btn" type="button" data-gotocell="${c.id}"><svg aria-hidden="true"><use href="#g-map"/></svg>Map</button></div></li>`).join("");
+  const done = state.jobs.filter((j) => latestVisit(j.id)).length;
+  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} jobs, ${done} checked. Worst first. Your crews see this list through the crew link.` : "Build the list here, then send it to your crews.";
   $("#export-jobs").disabled = !state.jobs.length;
-  store.set("gt_jobs", state.jobs);
-  $$("[data-del]").forEach((b) => b.addEventListener("click", () => { state.jobs.splice(+b.dataset.del, 1); store.set("gt_jobs", state.jobs); renderAct(); }));
-  $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); renderAct(); }));
-  $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { goTo("locate-body"); selectCell(b.dataset.gotocell, true); }));
-  $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { const j = state.jobs[+b.dataset.visit]; openVisitForm({ id: j.id, lat: j.lat, lon: j.lon, place: j.place, area: j.area }, $(`[data-vslot="${b.dataset.visit}"]`), b); }));
+  $$("[data-del]").forEach((b) => b.addEventListener("click", () => removeJob(state.jobs[+b.dataset.del])));
+  $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); }));
+  $$("[data-gotocell]").forEach((b) => b.addEventListener("click", () => { go("map"); selectCell(b.dataset.gotocell, true); }));
+  $$("[data-visit]").forEach((b) => b.addEventListener("click", () => { const j = state.jobs[+b.dataset.visit]; openVisitForm({ id: j.id, lat: +j.lat, lon: +j.lon, place: j.place, area: j.area }, $(`[data-vslot="${b.dataset.visit}"]`), b); }));
   $$("[data-goto]").forEach((b) => b.addEventListener("click", async () => {
     const j = state.jobs[+b.dataset.goto];
     const k = j.id.split("|")[0], [la, lo, r] = k.split(",").map(Number);
+    go("map");
     if (state.area?.key !== k) await openArea(la, lo, r, j.area, false);
-    goTo("locate-body"); selectCell(j.id, true);
+    selectCell(j.id, true);
   }));
+  renderVisits(); renderKpis();
 }
+if (!window.__gtAddTop) { window.__gtAddTop = true; document.addEventListener("click", (e) => { if (e.target.closest("#add-top")) state.hot.filter((c) => !state.jobs.some((j) => j.id === c.id)).slice(0, 5).forEach((c) => addJob(c)); }); }
 function exportJobs() {
   const cols = ["Place", "Streets in the square", "Suburb", "Nearest numbered address", "Area", "Grid ref", "Latitude", "Longitude", "Google Maps", "Buildings", "% not billed", "Rand lost a month", "Rand lost a year", "Billing", "Latest crew visit", "Crew note", "Added"];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -1018,11 +998,11 @@ $("#print-jobs").addEventListener("click", () => { document.body.classList.add("
 // Crews record what they found at a hotspot. Visits are saved to Supabase under a random team code,
 // so everyone with the crew link sees the same results. There is no public read: only the team code reads its visits.
 const OUTCOMES = {
-  illegal: { label: "Illegal connection", problem: true, color: "#7C3AED" },
-  tampered: { label: "Tampered or bypassed meter", problem: true, color: "#7C3AED" },
-  empty: { label: "Empty building", problem: false, color: "#0C1016" },
-  fine: { label: "All fine", problem: false, color: "#0C1016" },
-  other: { label: "Something else", problem: false, color: "#0C1016" },
+  illegal: { label: "Illegal connection", problem: true, color: "#7C3AED", bar: "#8B5CF6" },
+  tampered: { label: "Tampered meter", problem: true, color: "#7C3AED", bar: "#C4B5FD" },
+  empty: { label: "Empty building", problem: false, color: "#0C1016", bar: "#F2B45A" },
+  fine: { label: "All fine", problem: false, color: "#0C1016", bar: "#3f6f5f" },
+  other: { label: "Something else", problem: false, color: "#0C1016", bar: "#7F8994" },
 };
 const TEAM_RE = /^[a-z0-9]{16,40}$/;
 const PHOTO_BUCKET = "gt-visit-photos";
@@ -1035,9 +1015,13 @@ function initTeam() {
     t = [...b].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
   }
   state.team = t; store.set("gt_team", t);
-  $("#copy-crew-link").addEventListener("click", (e) => {
-    const a = state.area, u = `${location.origin}${location.pathname}?team=${state.team}${a ? `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}` : ""}`;
-    navigator.clipboard?.writeText(u).then(() => (e.target.textContent = "Crew link copied"), () => prompt("Copy this link for your crews", u));
+  state.crewMode = !!(fromUrl && TEAM_RE.test(fromUrl));
+  $("#crew-banner").hidden = !state.crewMode;
+  $("#copy-crew-link").addEventListener("click", async (e) => {
+    const btn = e.currentTarget, a = state.area;
+    const u = `${location.origin}${location.pathname}?team=${state.team}${a ? `#area@${(+a.lat).toFixed(4)},${(+a.lon).toFixed(4)},${a.radius_km}` : ""}`;
+    if (navigator.share && matchMedia("(pointer:coarse)").matches) { try { await navigator.share({ title: "GridTrace crew list", text: "Today's GridTrace jobs", url: u }); return; } catch { /* closed */ } }
+    navigator.clipboard?.writeText(u).then(() => { btn.lastChild.textContent = "Link copied"; toast("Crew link copied. Send it to your crews."); }, () => prompt("Copy this link for your crews", u));
   });
   $("#toggle-sample-visits").addEventListener("click", () => { state.sampleVisits = !state.sampleVisits; afterVisitsChange(); });
 }
@@ -1048,11 +1032,11 @@ async function loadVisits() {
   afterVisitsChange();
 }
 function afterVisitsChange() {
-  const steps = [renderActStatusOnly, renderVisits, drawVisitsOnMap, () => state.area && renderSide(),
+  const steps = [renderActStatusOnly, renderVisits, drawVisitsOnMap, () => state.area && renderSide(), renderKpis,
     () => state.selectedId && $("#cell-card .ml-cardtop") && selectCell(state.selectedId, false)];
   for (const f of steps) { try { f(); } catch (e) { console.warn("refresh after visits", e); } }
 }
-function renderActStatusOnly() { $$("#job-table .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); }); }
+function renderActStatusOnly() { $$("#job-list .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); }); }
 // Sample visits, made up from the top hotspots so the results can be seen before any crew goes out. Never saved.
 function sampleVisits() {
   const pick = ["illegal", "fine", "tampered", "illegal", "empty", "illegal", "fine", "other"];
@@ -1074,29 +1058,29 @@ function jobStatus(j) {
   return `<span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span><small>${shortDate(v.created_at)}${v.sample ? " · sample" : ""}${v.note ? ` · ${esc(v.note)}` : ""}</small>`;
 }
 function renderVisits() {
-  const vs = allVisits(), problems = vs.filter((v) => OUTCOMES[v.outcome]?.problem);
-  const conns = problems.reduce((s, v) => s + (v.connections || 0), 0), rec = vs.reduce((s, v) => s + recoveredMonth(v), 0);
+  const vs = allVisits(), rec = vs.reduce((s, v) => s + recoveredMonth(v), 0);
   const smp = state.sampleVisits ? " (sample)" : "";
   $("#toggle-sample-visits").textContent = state.sampleVisits ? "Hide sample results" : "Show sample results";
   $("#toggle-sample-visits").hidden = !state.hot.length && !state.sampleVisits;
-  $("#visit-sub").textContent = vs.length ? `${vs.length} visit${vs.length === 1 ? "" : "s"} recorded${state.sampleVisits ? ", including made-up sample visits" : ""}. Crews record visits from any hotspot card.` : "No visits yet. Send the crew link to your crews, and they record what they find from any hotspot card.";
-  $("#visit-kpis").innerHTML = tiles([
-    [fmtN(vs.length), `visits recorded${smp}`],
-    [fmtN(conns), `illegal connections and tampered meters found${smp}`],
-    [fmtR(rec), `recovered so far, a month${smp}`],
-    [fmtR(rec * 12), `recovered so far, a year${smp}`],
-  ]);
-  $("#visit-note").textContent = `Each illegal connection or tampered meter counts as one household's typical use (${state.settings.kwh} kWh a month) at R${state.settings.tariff.toFixed(2)} per kWh, once it is fixed and billed. Empty buildings and "all fine" visits add nothing.`;
-  $("#visit-list").innerHTML = vs.slice(0, 40).map((v) => `
+  const probs = vs.filter((v) => OUTCOMES[v.outcome]?.problem).reduce((s, v) => s + (v.connections || 0), 0);
+  $("#visit-sub").textContent = vs.length ? `${vs.length} visit${vs.length === 1 ? "" : "s"}, ${probs} illegal connection${probs === 1 ? "" : "s"} or tampered meter${probs === 1 ? "" : "s"} found${state.sampleVisits ? ", including made-up sample visits" : ""}.` : "No visits yet. Crews record them from the crew list or any hotspot.";
+  $("#rec-month").textContent = fmtR(rec);
+  $("#rec-year").textContent = `${fmtR(rec * 12)} a year${smp}`;
+  const counts = Object.keys(OUTCOMES).map((k) => [k, vs.filter((v) => v.outcome === k).length]);
+  $("#outcome-bar").innerHTML = vs.length ? counts.filter(([, n]) => n).map(([k, n]) => `<i style="width:${(100 * n) / vs.length}%;background:${OUTCOMES[k].bar}" title="${esc(OUTCOMES[k].label)}: ${n}"></i>`).join("") : "";
+  $("#outcome-key").innerHTML = counts.map(([k, n]) => `<li><i style="background:${OUTCOMES[k].bar}"></i>${esc(OUTCOMES[k].label)} <b>${n}</b></li>`).join("");
+  $("#visit-note").textContent = `Each illegal connection or tampered meter counts as one household's typical use, ${state.settings.kwh} kWh a month at R${state.settings.tariff.toFixed(2)}, once it is fixed and billed.`;
+  $("#visit-list").innerHTML = vs.slice(0, 60).map((v) => `
     <li><div class="gt-vmain"><span class="gt-vtag ${OUTCOMES[v.outcome].problem ? "bad" : "ok"}">${esc(OUTCOMES[v.outcome].label)}${v.connections ? ` × ${v.connections}` : ""}</span>${v.sample ? `<span class="pd-tag">Sample</span>` : ""}
-      <b>${esc(v.place || "A hotspot")}</b><small>${esc(v.area || "")} · ${shortDate(v.created_at)}${recoveredMonth(v) ? ` · about ${fmtR(recoveredMonth(v))} a month` : ""}</small>
+      <b>${esc(v.place || "A hotspot")}</b><small>${esc(v.area || "")} · ${shortDate(v.created_at)}${recoveredMonth(v) ? ` · ${fmtR(recoveredMonth(v))} a month` : ""}</small>
       ${v.note ? `<p>${esc(v.note)}</p>` : ""}</div>
       ${v.photo_path ? `<a class="gt-vphoto" href="${photoUrl(v.photo_path)}" target="_blank" rel="noopener"><img src="${photoUrl(v.photo_path)}" alt="Photo the crew took" loading="lazy"></a>` : ""}
-      <div class="gt-vacts"><button class="pd-btn" type="button" data-vgo="${esc(v.cell_id)}">Show on map</button>${v.sample ? "" : `<button class="pd-btn quiet" type="button" data-vdel="${v.id}">Delete</button>`}</div></li>`).join("");
+      <div class="gt-vacts"><button class="pd-btn" type="button" data-vgo="${esc(v.cell_id)}">Show on map</button>${v.sample || state.crewMode ? "" : `<button class="pd-btn quiet" type="button" data-vdel="${v.id}">Delete</button>`}</div></li>`).join("");
   $$("[data-vgo]").forEach((b) => b.addEventListener("click", async () => {
     const id = b.dataset.vgo, k = id.split("|")[0], [la, lo, r] = k.split(",").map(Number), v = allVisits().find((x) => x.cell_id === id);
+    go("map");
     if (state.area?.key !== k) await openArea(la, lo, r, v?.area || null, false);
-    goTo("locate-body"); selectCell(id, true);
+    selectCell(id, true);
   }));
   $$("[data-vdel]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("Delete this visit for everyone on your team?")) return;
@@ -1135,15 +1119,15 @@ function openVisitForm(c, slot, openBtn) {
   state.visitFormFor = null;
   if (!slot) return;
   const old = $("#visit-form"); if (old && old.parentElement !== slot) old.parentElement.textContent = "";
-  $$("[data-visit], #open-visit").forEach((b) => (b.hidden = false));
-  if (openBtn) openBtn.hidden = true;
+  $$("[data-visit]").forEach((b) => (b.hidden = false));
+  if (openBtn && openBtn.id !== "open-visit") openBtn.hidden = true;
   slot.innerHTML = `
     <form class="gt-vform" id="visit-form">
       <h3>What did the crew find?</h3>
       <div class="gt-vopts" role="radiogroup" aria-label="What the crew found">${Object.entries(OUTCOMES).map(([k, o]) => `<label><input type="radio" name="outcome" value="${k}" required> ${o.label}</label>`).join("")}</div>
       <div class="pd-field" id="vconn-wrap" hidden><label for="vconn">How many connections or meters?</label><input class="pd-input" type="number" id="vconn" min="1" max="50" value="1" inputmode="numeric"></div>
       <div class="pd-field"><label for="vnote">Note (optional)</label><textarea class="pd-input" id="vnote" rows="2" maxlength="500" placeholder="For example: cable run from a neighbour's meter box"></textarea></div>
-      <div class="pd-field"><label class="gt-file" for="vphoto">Add a photo (optional)</label><input type="file" id="vphoto" accept="image/*" capture="environment" hidden><span class="gt-hint" id="vphoto-name">Photograph the meter or connection, not people. Leave names, ID and phone numbers out of the note.</span></div>
+      <div class="pd-field"><label class="gt-file" for="vphoto"><svg aria-hidden="true"><use href="#g-cam"/></svg>Add a photo (optional)</label><input type="file" id="vphoto" accept="image/*" capture="environment" hidden><span class="gt-hint" id="vphoto-name">Photograph the meter or connection, not people. Leave names, ID and phone numbers out of the note.</span></div>
       <div class="pd-btns"><button class="btn btn-primary" type="submit" id="vsave">Save visit</button><button class="btn btn-ghost" type="button" id="vcancel">Cancel</button></div>
       <p class="gt-hint" id="vmsg" role="status"></p>
     </form>`;
@@ -1151,6 +1135,7 @@ function openVisitForm(c, slot, openBtn) {
   form.addEventListener("change", (e) => { if (e.target.name === "outcome") $("#vconn-wrap").hidden = !OUTCOMES[e.target.value].problem; });
   $("#vphoto").addEventListener("change", (e) => { const f = e.target.files?.[0]; $("#vphoto-name").textContent = f ? `Photo added: ${f.name}` : ""; });
   $("#vcancel").addEventListener("click", () => { slot.textContent = ""; if (openBtn) openBtn.hidden = false; });
+  if (slot.closest(".gt-card")) setTimeout(() => form.scrollIntoView({ behavior: "smooth", block: "nearest" }), 30);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const outcome = form.outcome.value, msg = $("#vmsg"), btn = $("#vsave");
@@ -1178,14 +1163,14 @@ function openVisitForm(c, slot, openBtn) {
       if (openBtn) openBtn.hidden = false;
       await loadVisits();
       toast(`Visit saved: ${OUTCOMES[outcome].label}`);
-      if (inCard) { const card = $("#cell-card"); card.insertAdjacentHTML("beforeend", `<p class="gt-saved">Saved: ${label}. This block is now marked as checked on the map and in the crew list.</p>`); card.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      if (inCard) { const sl = $("#visit-slot"); if (sl) sl.innerHTML = `<p class="gt-saved">Saved: ${label}. This block is now marked as checked on the map and in the crew list.</p>`; }
     } catch (err) {
       console.warn(err);
       btn.disabled = false;
       msg.textContent = "The visit could not be saved. Check the phone's signal and press Save again.";
     }
   });
-  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (!slot.closest(".gt-card")) form.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 // Shrink a phone photo to at most 1280 px and re-save it as JPEG. Re-saving also drops the photo's hidden location data.
 async function shrinkPhoto(file) {
@@ -1223,15 +1208,10 @@ function areaFromHash() {
   const m = location.hash.match(/^#(?:area|locate)@(-?\d+\.\d+),(\d+\.\d+),(\d(?:\.5)?)$/);
   return m ? { lat: +m[1], lon: +m[2], r: +m[3], name: null } : null;
 }
-drawSteps();
 initTeam();
-initSearch(); initSettings(); renderAct(); loadVisits();
-loadFinance().then(initScreen).catch((e) => {
-  console.error(e);
-  $("#screen-kpis").innerHTML = `<li><b>–</b><span>The municipal figures could not be loaded just now. Please refresh in a minute.</span></li>`;
-});
+initSearch(); initSettings(); renderAct(); loadVisits(); loadJobs();
+go(state.crewMode ? "crew" : "map");
 const fromHash = areaFromHash();
 const first = fromHash || store.get("gt_last_area", null) || DEFAULT_AREA;
 $("#q-radius").value = String(Math.min(3, Math.max(1, Math.round(first.r))));
-if (fromHash) go(2);
 initMap().then(() => openArea(first.lat, first.lon, first.r, first.name || null, !!fromHash));

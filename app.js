@@ -52,7 +52,7 @@ function go(tab, scroll = false) {
   $$("#tabs [data-tab]").forEach((b) => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (tab !== "map") { const card = $("#cell-card"); if (card && !card.hidden && window.innerWidth <= 1000) hideCard(); }
   if (tab === "map") setTimeout(() => { if (mapReady()) { state.mapKind === "gl" ? state.map.resize() : state.map.invalidateSize(); if (!state.selectedId) drawArea(true); } }, 60);
-  if (scroll) { const t = $("#tabs"), top = t.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 72) - 8; if (scrollY > top) scrollTo({ top, behavior: "smooth" }); }
+  if (scroll) { const k = $("#area-kpis"), top = Math.round(k.getBoundingClientRect().bottom + scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 72)); if (scrollY > top + 4) scrollTo({ top, behavior: "smooth" }); }
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab, true); });
 // Bring the map into view under the sticky section bar, for phones where the list sits below the map.
@@ -968,7 +968,7 @@ function renderAct() {
     <li class="gt-job"><div class="gt-jobtop"><span class="gt-n">+</span><div><b>${esc(placeName(c))}</b><small>${c.n} buildings · ${Math.round(c.gapPct)}% not billed</small></div><span class="gt-r">${fmtR(c.gapR / 12)}<small>a month</small></span></div>
       <div class="gt-jobacts"><button class="pd-btn on" type="button" data-add="${c.id}"><svg aria-hidden="true"><use href="#g-plus"/></svg>Add</button><button class="pd-btn" type="button" data-gotocell="${c.id}"><svg aria-hidden="true"><use href="#g-map"/></svg>Map</button></div></li>`).join("");
   const done = state.jobs.filter((j) => latestVisit(j.id)).length;
-  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} jobs, ${done} checked. Worst first. Your crews see this list through the crew link.` : "Build the list here, then send it to your crews.";
+  $("#job-count").textContent = state.jobs.length ? `${state.jobs.length} ${state.jobs.length === 1 ? "job" : "jobs"} · ${done} checked · worst first` : "Add hotspots from the map or below, then send the list to your crews.";
   $("#export-jobs").disabled = !state.jobs.length;
   $$("[data-del]").forEach((b) => b.addEventListener("click", () => removeJob(state.jobs[+b.dataset.del])));
   $$("[data-add]").forEach((b) => b.addEventListener("click", () => { const c = state.cells.find((x) => x.id === b.dataset.add); if (c) addJob(c); }));
@@ -1162,6 +1162,7 @@ function openVisitForm(c, slot, openBtn) {
       slot.innerHTML = inCard ? "" : `<p class="gt-saved">Saved: ${label}. This job is now marked as checked.</p>`;
       if (openBtn) openBtn.hidden = false;
       await loadVisits();
+      if (!inCard) { const li = $(`#job-list [data-vslot="${slot.dataset.vslot}"]`)?.closest("li"); if (li) li.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
       toast(`Visit saved: ${OUTCOMES[outcome].label}`);
       if (inCard) { const sl = $("#visit-slot"); if (sl) sl.innerHTML = `<p class="gt-saved">Saved: ${label}. This block is now marked as checked on the map and in the crew list.</p>`; }
     } catch (err) {

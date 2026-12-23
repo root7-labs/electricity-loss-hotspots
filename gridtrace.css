@@ -190,6 +190,13 @@
 .gt-jobacts .pd-btn.quiet{padding-left:.2rem;padding-right:.2rem;margin-left:auto}
 .gt-job .gt-saved{background:rgba(142,216,194,.14);color:#8ED8C2}
 .gt-sugg .gt-job{background:transparent;border-style:dashed}
+#job-list{grid-template-columns:1fr}
+#job-list .gt-job{display:grid;grid-template-columns:minmax(0,1fr) 11rem auto;align-items:center;column-gap:1.2rem;row-gap:.3rem}
+#job-list .gt-vcell{grid-column:1/-1}
+#job-list .gt-vcell:empty{display:none}
+#job-list .gt-vcell .gt-vopts{grid-template-columns:repeat(5,minmax(0,1fr))}
+#job-list .gt-vcell .gt-vform{max-width:820px}
+@media (max-width:860px){#job-list .gt-job{display:flex}#job-list .gt-vcell .gt-vopts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .gt-empty2{grid-column:1/-1;padding:1.4rem;border:1px dashed var(--line-2);border-radius:14px;color:var(--dim);text-align:center;list-style:none}
 
 /* results */
@@ -302,3 +309,7 @@
   .gt-job{border:1px solid #999;break-inside:avoid}
   .gt-job,.gt-job *{color:#000!important;background:#fff!important}
 }
+
+#settings-wrap,.gt-sets{display:grid;grid-template-columns:repeat(2,minmax(0,16rem));gap:.4rem 1rem;align-items:end}
+.gt-sethint{grid-column:1/-1}
+@media (max-width:560px){#settings-wrap,.gt-sets{grid-template-columns:1fr}}

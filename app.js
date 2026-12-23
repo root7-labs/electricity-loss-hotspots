@@ -1197,3 +1197,8 @@ const fromHash = viewFromHash(), last = store.get("gt_last_view", null);
 state.startView = fromHash || (last && isFinite(last.lat) ? last : null) || { ...DEFAULT_AREA, z: 14 };
 state.searchName = fromHash ? null : (last ? last.name : DEFAULT_AREA.name) || null;
 initMap();
+// A pasted or edited link moves the map without reloading the page.
+window.addEventListener("hashchange", () => {
+  const v = viewFromHash(); if (!v || !mapReady()) return;
+  if (state.mapKind === "gl") state.map.jumpTo({ center: [v.lon, v.lat], zoom: v.z }); else state.map.setView([v.lat, v.lon], v.z);
+});

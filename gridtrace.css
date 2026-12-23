@@ -48,7 +48,7 @@
 
 /* hotspots: map with the details beside it */
 .gt-stage{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:.8rem;height:min(calc(100vh - var(--header-h,72px) - 90px),760px);min-height:540px}
-.gt-map{position:relative;height:100%;border:1px solid var(--line-2);border-radius:16px;overflow:hidden;background:#0C1016}
+.gt-map{position:relative;isolation:isolate;z-index:0;height:100%;border:1px solid var(--line-2);border-radius:16px;overflow:hidden;background:#0C1016}
 #map{position:absolute;inset:0}
 .gt-tools{position:absolute;left:10px;top:10px;right:60px;z-index:1000;display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;pointer-events:none}
 .gt-tools>*{pointer-events:auto}

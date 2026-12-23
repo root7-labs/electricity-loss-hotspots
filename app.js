@@ -1042,7 +1042,10 @@ function afterVisitsChange() {
     () => state.selectedId && $("#cell-card .ml-cardtop") && selectCell(state.selectedId, false)];
   for (const f of steps) { try { f(); } catch (e) { console.warn("refresh after visits", e); } }
 }
-function renderActStatusOnly() { $$("#job-list .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); }); }
+function renderActStatusOnly() {
+  $$("#job-list .gt-status").forEach((td, i) => { const j = state.jobs[i]; if (j) td.innerHTML = jobStatus(j); });
+  if (state.jobs.length) { const done = state.jobs.filter((j) => latestVisit(j.id)).length; $("#job-count").textContent = `${state.jobs.length} ${state.jobs.length === 1 ? "job" : "jobs"} · ${done} checked · worst first`; }
+}
 // Sample visits, made up from the top hotspots so the results can be seen before any crew goes out. Never saved.
 function sampleVisits() {
   const pick = ["illegal", "fine", "tampered", "illegal", "empty", "illegal", "fine", "other"];

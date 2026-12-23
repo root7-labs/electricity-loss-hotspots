@@ -39,7 +39,7 @@ const state = {
   finance: [], area: null, areaName: "", cells: [], hot: [], billing: null,
   settings: Object.assign({ kwh: 300, tariff: TARIFF_DEFAULT }, store.get("gt_settings", {})),
   team: null, visits: [], sampleVisits: false, visitFormFor: null,
-  jobs: store.get("gt_jobs", []),
+  jobs: [],
   map: null, mapKind: null, selectedId: null, gridOn: true, opacity: 1, base: "streets",
 };
 
@@ -912,6 +912,7 @@ const jobFromRow = (r) => ({ dbid: r.id, id: r.cell_id, place: r.place, streets:
 const cut = (v, n) => (v == null ? null : String(v).slice(0, n));
 const jobRow = (j) => ({ team: state.team, cell_id: j.id, area: cut(j.area, 120), place: cut(j.place, 200), streets: cut((j.streets || []).join("; "), 300), suburb: cut(j.suburb, 120), address: cut(j.address, 160), ref: cut(j.ref, 20),
   lat: +(+j.lat).toFixed(6), lon: +(+j.lon).toFixed(6), n: Math.round(j.n || 0), gap_pct: Math.max(0, Math.min(100, Math.round(j.gapPct || 0))), gap_r: Math.max(0, Math.round(j.gapR || 0)), sample: !!j.sample });
+const jobsKey = () => "gt_jobs_" + state.team;
 async function loadJobs(retry = true) {
   const { data, error } = await sb.rpc("gt_team_jobs", { p_team: state.team });
   if (error) { console.warn(error); return; }
@@ -923,7 +924,7 @@ async function loadJobs(retry = true) {
     return loadJobs(false);
   }
   state.jobs = cloud.concat(localOnly);
-  store.set("gt_jobs", state.jobs);
+  store.set(jobsKey(), state.jobs);
   renderAct();
   if (state.area) renderSide();
   if (state.selectedId && !$("#cell-card").hidden && !$("#visit-form")) selectCell(state.selectedId, false);
@@ -932,13 +933,13 @@ async function addJob(c) {
   if (state.jobs.some((j) => j.id === c.id)) return;
   const j = { id: c.id, place: placeName(c), streets: c.st, suburb: c.pl, address: c.ad, ref: gridRef(c), area: state.areaName,
     lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), n: c.n, gapPct: Math.round(c.gapPct), gapR: Math.round(c.gapR), sample: !state.billing, added: new Date().toISOString() };
-  state.jobs.push(j); store.set("gt_jobs", state.jobs); renderAct();
+  state.jobs.push(j); store.set(jobsKey(), state.jobs); renderAct();
   const { error } = await sb.from("gt_jobs").insert(jobRow(j));
   if (error && error.code !== "23505") { console.warn(error); toast("The job is on this device only for now. Check the signal."); return; }
   loadJobs(false);
 }
 async function removeJob(j) {
-  state.jobs = state.jobs.filter((x) => x !== j); store.set("gt_jobs", state.jobs); renderAct();
+  state.jobs = state.jobs.filter((x) => x !== j); store.set(jobsKey(), state.jobs); renderAct();
   if (state.area) renderSide();
   if (j.dbid) { const { error } = await sb.rpc("gt_delete_job", { p_team: state.team, p_id: j.dbid }); if (error) console.warn(error); }
 }
@@ -1014,8 +1015,12 @@ function initTeam() {
     const b = crypto.getRandomValues(new Uint8Array(24));
     t = [...b].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
   }
-  state.team = t; store.set("gt_team", t);
+  state.team = t;
   state.crewMode = !!(fromUrl && TEAM_RE.test(fromUrl));
+  // A crew link never replaces this device's own team code.
+  if (!state.crewMode) store.set("gt_team", t);
+  // Jobs are kept per team, so a crew link never shows or uploads another team's list.
+  state.jobs = store.get(jobsKey(), state.crewMode ? [] : store.get("gt_jobs", []));
   $("#crew-banner").hidden = !state.crewMode;
   document.documentElement.classList.toggle("gt-crewmode", state.crewMode);
   $("#copy-crew-link").addEventListener("click", async (e) => {

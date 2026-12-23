@@ -3,7 +3,14 @@ import { VectorTile } from "https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0
 import Pbf from "https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm";
 
 const CFG = window.ELH_CONFIG;
-const sb = createClient(CFG.supabaseUrl, CFG.supabaseKey);
+const sbReal = createClient(CFG.supabaseUrl, CFG.supabaseKey);
+// Video capture only (this branch is never merged): ?demo keeps crew jobs and visits on this page and writes nothing.
+const DEMO = new URLSearchParams(location.search).has("demo");
+const sb = !DEMO ? sbReal : {
+  rpc: (n, a) => (/^gt_(team_|delete_)/.test(n) ? Promise.resolve({ data: [], error: null }) : sbReal.rpc(n, a)),
+  from: (t) => (/^gt_(jobs|visits)$/.test(t) ? { insert: async () => ({ error: null }) } : sbReal.from(t)),
+  storage: { from: () => ({ upload: async () => ({ error: { message: "demo" } }) }) },
+};
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const fmtR = (v) => {
@@ -987,10 +994,11 @@ function initTeam() {
     const b = crypto.getRandomValues(new Uint8Array(24));
     t = [...b].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
   }
+  if (DEMO) t = "demovideo" + "x".repeat(12);
   state.team = t;
   state.crewMode = !!(fromUrl && TEAM_RE.test(fromUrl));
   // A crew link never replaces this device's own team code.
-  if (!state.crewMode) store.set("gt_team", t);
+  if (!state.crewMode && !DEMO) store.set("gt_team", t);
   // Jobs are kept per team, so a crew link never shows or uploads another team's list.
   state.jobs = store.get(jobsKey(), state.crewMode ? [] : store.get("gt_jobs", [])).map((j) => ({ ...j, id: normId(j.id, j.lat, j.lon) }));
   $("#crew-banner").hidden = !state.crewMode;

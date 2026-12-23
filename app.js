@@ -656,15 +656,16 @@ function coarseCells() {
   const k = state.view.z >= 12 ? 4 : 8, groups = new Map();
   for (const c of state.cells) {
     const key = `${Math.floor(c.r / k)}_${Math.floor(c.c / k)}`;
-    const g = groups.get(key) || { r: Math.floor(c.r / k), c: Math.floor(c.c / k), n: 0, exp: 0, billed: 0, nodata: 0, cells: 0 };
+    const g = groups.get(key) || { r: Math.floor(c.r / k), c: Math.floor(c.c / k), n: 0, exp: 0, billed: 0, nodata: 0, cells: 0, worst: -1 };
     g.cells++; g.n += c.n;
-    if (c.nodata) g.nodata++; else { g.exp += c.exp12; g.billed += c.billed12; }
+    if (c.nodata) g.nodata++; else { g.exp += c.exp12; g.billed += c.billed12; if (c.n >= 12) g.worst = Math.max(g.worst, c.gapPct); }
     groups.set(key, g);
   }
   return [...groups.values()].map((g) => {
     const south = G.S + g.r * k * G.DLAT, west = G.W + g.c * k * G.DLON;
     return { coarse: true, south, north: south + k * G.DLAT, west, east: west + k * G.DLON, lat: south + k * G.DLAT / 2, lon: west + k * G.DLON / 2,
-      n: g.n / Math.max(1, g.cells), gapPct: g.exp > 0 ? Math.max(0, 100 * (1 - g.billed / g.exp)) : g.nodata ? -1 : 0 };
+      // each square takes the colour of its worst block, so hotspots stand out before you zoom in
+      n: g.n / Math.max(1, g.cells), gapPct: g.worst >= 0 ? g.worst : g.exp > 0 ? Math.max(0, 100 * (1 - g.billed / g.exp)) : g.nodata ? -1 : 0 };
   });
 }
 function cellsGeoJSON() {

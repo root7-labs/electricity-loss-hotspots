@@ -14,6 +14,12 @@ const CORS = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
+// Same as photoFolder() in app.js: the folder is a one-way fingerprint of the team code, so a photo's address never shows the code.
+async function photoFolder(team: string) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`gridtrace-photos:${team}`));
+  return [...new Uint8Array(h)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "use POST" }, 405);
@@ -28,7 +34,7 @@ Deno.serve(async (req) => {
     // The photo goes first: if that fails the visit stays, so the crew can press Delete again.
     // Anyone can write a visit row, so only a photo in the team's own folder is ever removed.
     let photo_removed = false;
-    if (visit.photo_path && visit.photo_path.startsWith(`${team}/`)) {
+    if (visit.photo_path && visit.photo_path.startsWith(`${await photoFolder(team)}/`)) {
       const { data: gone, error: photoError } = await sb.storage.from(BUCKET).remove([visit.photo_path]);
       if (photoError) throw photoError;
       photo_removed = (gone?.length ?? 0) > 0;

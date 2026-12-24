@@ -979,6 +979,12 @@ const OUTCOMES = {
 };
 const TEAM_RE = /^[a-z0-9]{16,40}$/;
 const PHOTO_BUCKET = "gt-visit-photos";
+// Photos sit in a folder named after a one-way fingerprint of the team code, so a photo's address never gives the code away.
+// The cloud function gt-delete-visit works out the same name to check that a photo belongs to the team.
+async function photoFolder(team) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`gridtrace-photos:${team}`));
+  return [...new Uint8Array(h)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
 const photoUrl = (path) => `${CFG.supabaseUrl}/storage/v1/object/public/${PHOTO_BUCKET}/${path}`;
 function initTeam() {
   const fromUrl = new URLSearchParams(location.search).get("team");
@@ -1127,7 +1133,7 @@ function openVisitForm(c, slot, openBtn) {
       if (file) {
         msg.textContent = "Saving the photo…";
         const blob = await shrinkPhoto(file);
-        photo_path = `${state.team}/${crypto.randomUUID()}.jpg`;
+        photo_path = `${await photoFolder(state.team)}/${crypto.randomUUID()}.jpg`;
         // Copies may be kept for one minute only, so a deleted photo soon stops opening everywhere.
         const up = await sb.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: "image/jpeg", upsert: false, cacheControl: "60" });
         if (up.error) throw up.error;

@@ -1062,8 +1062,9 @@ function renderVisits() {
     if (v) focusCell(id, +v.lat, +v.lon);
   }));
   $$("[data-vdel]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Delete this visit for everyone on your team?")) return;
-    const { error } = await sb.rpc("gt_delete_visit", { p_team: state.team, p_id: b.dataset.vdel });
+    if (!confirm(`Delete this visit${state.visits.find((v) => v.id === b.dataset.vdel)?.photo_path ? " and its photo" : ""} for everyone on your team?`)) return;
+    // The cloud function removes the visit's photo from storage too, once it has checked the team code.
+    const { error } = await sb.functions.invoke("gt-delete-visit", { body: { team: state.team, id: b.dataset.vdel } });
     if (error) { b.textContent = "Could not delete"; return; }
     state.visits = state.visits.filter((v) => v.id !== b.dataset.vdel); afterVisitsChange();
   }));
@@ -1127,7 +1128,8 @@ function openVisitForm(c, slot, openBtn) {
         msg.textContent = "Saving the photo…";
         const blob = await shrinkPhoto(file);
         photo_path = `${state.team}/${crypto.randomUUID()}.jpg`;
-        const up = await sb.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: "image/jpeg", upsert: false });
+        // Copies may be kept for one minute only, so a deleted photo soon stops opening everywhere.
+        const up = await sb.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: "image/jpeg", upsert: false, cacheControl: "60" });
         if (up.error) throw up.error;
       }
       const row = {
